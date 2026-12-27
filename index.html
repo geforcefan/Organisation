@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#edf0f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10161c" media="(prefers-color-scheme: dark)">
+<title>Kind-Orga</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Plan: ruhige, sachliche Fläche. Petrol als Akzent, je Person eine Farbe,
+     Status als Pille. Eine Spalte, unten eine feste Leiste für den Daumen. */
+  --bg: #edf0f3;
+  --surface: #ffffff;
+  --ink: #16212b;
+  --muted: #566371;
+  --line: #d3dae1;
+  --accent: #0d6973;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcecee;
+  --pa: #0d6973;
+  --pb: #8b4a7c;
+  --open: #8f5400;  --open-soft: #fbeed6;
+  --ok: #1c7548;    --ok-soft: #dff1e7;
+  --no: #ad362c;    --no-soft: #f8e1de;
+  --off: #5f6b77;   --off-soft: #e6eaee;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --r: 14px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10161c;
+    --surface: #19222b;
+    --ink: #e7edf2;
+    --muted: #9aa8b5;
+    --line: #2c3945;
+    --accent: #56bcc6;
+    --accent-ink: #05272b;
+    --accent-soft: #17363a;
+    --pa: #56bcc6;
+    --pb: #d597c8;
+    --open: #e6ab55;  --open-soft: #3a2c12;
+    --ok: #62c893;    --ok-soft: #14321f;
+    --no: #f08a7e;    --no-soft: #3b1b17;
+    --off: #92a0ad;   --off-soft: #232d37;
+    color-scheme: dark;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 16px/1.45 var(--font-body);
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+.wrap {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: calc(14px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Kopf */
+.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.top h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+.who { color: var(--muted); font-size: 14px; text-align: right; }
+.who b { color: var(--ink); font-weight: 600; }
+
+.demo {
+  background: var(--open-soft);
+  color: var(--open);
+  border-radius: var(--r);
+  padding: 10px 12px;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.demo .seg { align-self: flex-start; }
+
+/* Flächen und Knöpfe */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.panel h2 { font-size: 19px; font-weight: 700; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+
+.btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 11px 16px;
+  min-height: 46px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn:active { transform: translateY(1px); }
+.btn[disabled] { opacity: 0.55; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.ok { background: var(--ok); border-color: var(--ok); color: var(--surface); }
+.btn.no { color: var(--no); border-color: var(--no); }
+.btn.no.solid { background: var(--no); color: var(--surface); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--muted); padding-inline: 8px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.row > .btn { flex: 1 1 140px; }
+
+/* Hinweis oben in der Liste */
+.lead {
+  border-radius: var(--r);
+  padding: 14px 16px;
+  font-weight: 600;
+  background: var(--off-soft);
+  color: var(--off);
+}
+.lead.todo { background: var(--open-soft); color: var(--open); }
+
+.group { display: flex; flex-direction: column; gap: 10px; }
+.group > h2 {
+  font-size: 13px;
+  font-family: var(--font-body);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-top: 4px;
+}
+details.group > summary {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 8px 0;
+}
+
+/* Karte einer Anfrage */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--who, var(--line));
+  border-radius: var(--r);
+  padding: 14px 14px 14px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.card.pa { --who: var(--pa); }
+.card.pb { --who: var(--pb); }
+.card.done { opacity: 0.82; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kind { font-family: var(--font-display); font-weight: 700; font-size: 18px; }
+.when { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 15px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.note b { font-weight: 600; }
+.by { font-size: 13px; color: var(--muted); }
+.confirm { display: flex; flex-direction: column; gap: 10px; padding-top: 2px; }
+
+.pill {
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.pill.offen { background: var(--open-soft); color: var(--open); }
+.pill.angenommen { background: var(--ok-soft); color: var(--ok); }
+.pill.abgelehnt { background: var(--no-soft); color: var(--no); }
+.pill.zurueckgezogen, .pill.abgelaufen { background: var(--off-soft); color: var(--off); }
+
+/* Formular */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label, .field > .label { font-size: 14px; font-weight: 600; }
+.field input[type="date"], .field input[type="time"], .field input[type="text"],
+.field input[type="email"], .field input[type="password"], .field input[type="number"], .field textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.field textarea { min-height: 84px; resize: vertical; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); }
+.seg label { flex: 1; position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 8px 10px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--muted);
+}
+.seg label + label span { border-left: 1px solid var(--line); }
+.seg input:checked + span { background: var(--accent); color: var(--accent-ink); }
+.seg input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: -3px; }
+.check { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 46px; }
+.check input { width: 22px; height: 22px; accent-color: var(--accent); }
+.hint { font-size: 14px; color: var(--muted); margin: 0; }
+.err { color: var(--no); font-weight: 600; font-size: 15px; margin: 0; }
+
+/* Kalender */
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cal-head h2 { font-size: 19px; }
+.cal-head .btn { min-width: 46px; padding-inline: 0; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal .wd { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 2px 0; }
+.day {
+  appearance: none;
+  border: 1px solid transparent;
+  background: var(--bg);
+  border-radius: 10px;
+  aspect-ratio: 1;
+  min-height: 42px;
+  padding: 4px 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 15px;
+}
+.day.out { opacity: 0.4; }
+.day.today { border-color: var(--accent); }
+.day.sel { background: var(--accent-soft); border-color: var(--accent); }
+.dots { display: flex; gap: 3px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--who); }
+.dot.pa { --who: var(--pa); }
+.dot.pb { --who: var(--pb); }
+.dot.fix { background: var(--who); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Leiste unten */
+.nav {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+  z-index: 5;
+}
+.nav-in { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); }
+.nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 58px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14.5px;
+  border-top: 3px solid transparent;
+  margin-top: -1px;
+}
+.nav a[aria-current="page"] { color: var(--accent); border-top-color: var(--accent); }
+.badge {
+  margin-left: 6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--open);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.toast {
+  position: fixed;
+  left: 16px; right: 16px;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  max-width: 528px;
+  margin: 0 auto;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 15px;
+  z-index: 6;
+}
+.code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 2px 8px;
+  user-select: all;
+}
+ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+</style>
+</head>
+<body>
+
+<div class="wrap" id="app">
+  <header class="top">
+    <h1>Kind-Orga</h1>
+    <div class="who" id="who"></div>
+  </header>
+  <main id="main" class="group">
+    <p class="muted" id="boot">Lädt …</p>
+  </main>
+  <noscript><p class="err">Diese Seite braucht JavaScript.</p></noscript>
+</div>
+
+<nav class="nav" id="nav" hidden aria-label="Bereiche">
+  <div class="nav-in">
+    <a href="#anfragen" data-view="anfragen">Anfragen<span class="badge" id="badge" hidden></span></a>
+    <a href="#kalender" data-view="kalender">Kalender</a>
+    <a href="#neu" data-view="neu">Neu</a>
+    <a href="#mehr" data-view="mehr">Mehr</a>
+  </div>
+</nav>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ---------- Kleine Helfer ----------
+
+  var CFG = window.KIND_ORGA_CONFIG || {};
+  var DEMO = !CFG.supabaseUrl || !CFG.supabaseKey;
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    var a = attrs || {};
+    Object.keys(a).forEach(function (k) {
+      var v = a[k];
+      if (v == null || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (v === true) el.setAttribute(k, '');
+      else el.setAttribute(k, v);
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el, kid) {
+    if (kid == null || kid === false) return;
+    if (Array.isArray(kid)) { kid.forEach(function (k) { add(el, k); }); return; }
+    el.appendChild(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  function $(id) { return document.getElementById(id); }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parse(s) { var p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+  function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
+  function today() { return iso(new Date()); }
+  var WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  var MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  function fmtDay(s) {
+    var d = parse(s);
+    var base = WD[d.getDay()] + ', ' + pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear();
+    if (s === today()) return 'Heute, ' + base;
+    if (s === addDays(today(), 1)) return 'Morgen, ' + base;
+    return base;
+  }
+  function fmtTime(t) { return t ? t.slice(0, 5) + ' Uhr' : ''; }
+  function fmtStamp(ts) {
+    var d = new Date(ts);
+    return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '. um ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' Uhr';
+  }
+  function lastDay(r) { return r.end_date || r.start_date; }
+
+  var toastTimer = null;
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 4200);
+  }
+
+  function nice(err) {
+    var m = (err && err.message) || String(err || '');
+    if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Keine Verbindung. Bitte gleich noch einmal versuchen.';
+    if (/invalid login credentials/i.test(m)) return 'E-Mail oder Passwort stimmt nicht.';
+    if (/database error saving new user|not freigeschaltet|signups not allowed/i.test(m)) return 'Diese E-Mail-Adresse ist nicht freigeschaltet.';
+    if (/already registered|already been registered/i.test(m)) return 'Für diese E-Mail gibt es schon ein Passwort. Bitte anmelden.';
+    if (/email not confirmed/i.test(m)) return 'Die Anmeldung ist in Supabase noch nicht freigeschaltet (E-Mail-Bestätigung ausschalten).';
+    if (/rate limit/i.test(m)) return 'Zu viele Versuche. Bitte in ein paar Minuten noch einmal.';
+    if (/permission denied|jwt|not authorized/i.test(m)) return 'Kein Zugriff. Bitte neu anmelden.';
+    if (/password should be/i.test(m)) return 'Das Passwort ist zu kurz oder zu einfach.';
+    if (/different from the old password/i.test(m)) return 'Das neue Passwort muss sich vom alten unterscheiden.';
+    return m || 'Das hat nicht geklappt.';
+  }
+
+  // ---------- Daten: echte Verbindung (Supabase) ----------
+
+  function liveApi() {
+    if (!window.supabase) throw new Error('Die Verbindung konnte nicht geladen werden. Bitte Seite neu laden.');
+    if (/^sb_secret_/.test(CFG.supabaseKey)) throw new Error('In config.js steht der Secret key. Dort gehört der Publishable key hin.');
+    var sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
+    function must(res) { if (res.error) throw res.error; return res.data; }
+    return {
+      session: function () { return sb.auth.getSession().then(function (r) { return r.data.session; }); },
+      signIn: function (email, password) {
+        return sb.auth.signInWithPassword({ email: email, password: password }).then(must);
+      },
+      signUp: function (email, password) {
+        return sb.auth.signUp({ email: email, password: password }).then(must).then(function (d) {
+          if (!d || !d.session) throw new Error('Email not confirmed');
+        });
+      },
+      signOut: function () { return sb.auth.signOut(); },
+      whoami: function () { return sb.rpc('whoami').then(must); },
+      adminSetBot: function (token, username, url) {
+        return sb.rpc('admin_set_bot', { p_token: token, p_username: username || '', p_url: url || '' }).then(must);
+      },
+      list: function () {
+        return sb.from('requests').select('*').order('start_date').order('start_time').then(must);
+      },
+      create: function (row) { return sb.from('requests').insert(row).then(must); },
+      respond: function (id, decision, note) {
+        return sb.rpc('respond_request', { p_id: id, p_decision: decision, p_note: note || '' }).then(must);
+      },
+      withdraw: function (id) { return sb.rpc('withdraw_request', { p_id: id }).then(must); },
+      tgStart: function () { return sb.rpc('telegram_link_start').then(must); },
+      tgCheck: function () { return sb.rpc('telegram_link_check').then(must); },
+      tgSet: function (chat) { return sb.rpc('telegram_set_chat', { p_chat: chat }).then(must); },
+      tgUnlink: function () { return sb.rpc('telegram_unlink').then(must); },
+      tgTest: function () { return sb.rpc('telegram_test').then(must); },
+      changePassword: function (pw) { return sb.auth.updateUser({ password: pw }).then(must); }
+    };
+  }
+
+  // ---------- Daten: Vorschau mit Beispielen (nichts wird gespeichert) ----------
+
+  function demoApi() {
+    var t = today();
+    var who = 'Ercan';
+    var n = 0;
+    function row(o) {
+      return Object.assign({
+        id: 'demo-' + (++n), created_at: new Date(Date.now() - n * 5400000).toISOString(),
+        overnight: false, handover: null, end_date: null, end_time: null, return_mode: null,
+        note: '', status: 'offen', responded_by: null, responded_at: null, response_note: ''
+      }, o);
+    }
+    var rows = [
+      row({ created_by: 'Vanessa', kind: 'abholen', start_date: addDays(t, 3), start_time: '15:00:00',
+            handover: 'ich_hole', end_date: addDays(t, 3), end_time: '18:00:00', return_mode: 'ich_bringe' }),
+      row({ created_by: 'Ercan', kind: 'abholen', start_date: addDays(t, 6), start_time: '10:00:00',
+            handover: 'bitte_bringen', end_date: addDays(t, 6), end_time: '17:00:00', return_mode: 'bitte_holen',
+            note: 'Schwimmsachen bitte mitgeben.' }),
+      row({ created_by: 'Vanessa', kind: 'ins_bett', start_date: addDays(t, 1), start_time: '19:00:00',
+            status: 'angenommen', responded_by: 'Ercan', responded_at: new Date().toISOString() }),
+      row({ created_by: 'Vanessa', kind: 'ins_bett', start_date: addDays(t, 9), start_time: '18:30:00', overnight: true,
+            handover: 'ich_hole', end_date: addDays(t, 10), end_time: '09:30:00', return_mode: 'ich_bringe',
+            status: 'angenommen', responded_by: 'Ercan', responded_at: new Date().toISOString() }),
+      row({ created_by: 'Ercan', kind: 'abholen', start_date: addDays(t, -4), start_time: '14:00:00',
+            handover: 'ich_hole', end_date: addDays(t, -4), end_time: '17:00:00', return_mode: 'ich_bringe',
+            status: 'abgelehnt', responded_by: 'Vanessa', responded_at: new Date(Date.now() - 5 * 86400000).toISOString(),
+            response_note: 'Da sind wir beim Kinderarzt.' })
+    ];
+    var linked = { Ercan: false, Vanessa: false };
+    function ok(v) { return Promise.resolve(v); }
+    function find(id) { return rows.filter(function (r) { return r.id === id; })[0]; }
+    return {
+      demoSwitch: function (name) { who = name; },
+      session: function () { return ok({ demo: true }); },
+      signIn: function () { return ok(); },
+      signOut: function () { return ok(); },
+      signUp: function () { return ok(); },
+      whoami: function () {
+        return ok({ name: who, other: who === 'Ercan' ? 'Vanessa' : 'Ercan', telegram: linked[who],
+                    admin: who === 'Ercan', bot: 'beispiel_bot', bot_ready: true });
+      },
+      adminSetBot: function () { return ok({ bot: 'beispiel_bot', checked: true }); },
+      list: function () { return ok(rows.map(function (r) { return Object.assign({}, r); })); },
+      create: function (r) { rows.push(row(Object.assign({}, r, { created_by: who, created_at: new Date().toISOString() }))); return ok(); },
+      respond: function (id, decision, note) {
+        var r = find(id);
+        r.status = decision; r.responded_by = who; r.responded_at = new Date().toISOString(); r.response_note = note || '';
+        return ok();
+      },
+      withdraw: function (id) { find(id).status = 'zurueckgezogen'; return ok(); },
+      tgStart: function () { return ok({ code: 'BEISPIEL', bot: '' }); },
+      tgCheck: function () { linked[who] = true; return ok(true); },
+      tgSet: function () { linked[who] = true; return ok(); },
+      tgUnlink: function () { linked[who] = false; return ok(); },
+      tgTest: function () { return ok(); },
+      changePassword: function () { return ok(); }
+    };
+  }
+
+  // ---------- Zustand ----------
+
+  var api;
+  var S = {
+    me: null, other: null, telegram: false,
+    admin: false, bot: '', botReady: false,
+    rows: [], rowsKey: '',
+    view: 'anfragen',
+    act: null,            // { id, kind: 'angenommen' | 'abgelehnt' | 'zurueck' }
+    actNote: '',
+    busy: false,
+    month: null, selDay: null,
+    prefillDate: null,
+    tg: null              // { code, bot, msg }
+  };
+  var VIEWS = ['anfragen', 'kalender', 'neu', 'mehr'];
+
+  function personClass(name) {
+    var names = [S.me, S.other].filter(Boolean).sort();
+    return name === names[0] ? 'pa' : 'pb';
+  }
+
+  // ---------- Start und Anmeldung ----------
+
+  function boot() {
+    try {
+      api = DEMO ? demoApi() : liveApi();
+    } catch (e) {
+      showMessage('Einrichtung unvollständig', nice(e));
+      return;
+    }
+    window.addEventListener('hashchange', onHash);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && S.me) refresh();
+    });
+    setInterval(function () { if (!document.hidden && S.me) refresh(); }, 60000);
+
+    api.session().then(function (session) {
+      if (!session) { showLogin(); return; }
+      return enter();
+    }).catch(function (e) { showMessage('Keine Verbindung', nice(e), true); });
+  }
+
+  function enter() {
+    return api.whoami().then(function (me) {
+      if (!me) { showNoAccess(); return; }
+      S.me = me.name; S.other = me.other || 'die andere Person';
+      applyMe(me);
+      $('nav').hidden = false;
+      renderWho();
+      onHash();
+      return refresh(true);
+    });
+  }
+
+  function applyMe(me) {
+    S.telegram = !!(me && me.telegram);
+    S.admin = !!(me && me.admin);
+    S.bot = (me && me.bot) || '';
+    S.botReady = !!(me && me.bot_ready);
+  }
+
+  function renderWho() {
+    var who = $('who');
+    who.replaceChildren();
+    if (S.me) add(who, ['Angemeldet als ', h('b', { text: S.me })]);
+  }
+
+  function setMain() {
+    var main = $('main');
+    main.replaceChildren();
+    for (var i = 0; i < arguments.length; i++) add(main, arguments[i]);
+  }
+
+  function showMessage(title, text, retry) {
+    $('nav').hidden = true;
+    setMain(h('section', { class: 'panel' },
+      h('h2', { text: title }),
+      h('p', { class: 'muted', text: text }),
+      retry ? h('button', { class: 'btn', type: 'button', onclick: function () { location.reload(); } }, 'Neu laden') : null
+    ));
+  }
+
+  function showNoAccess() {
+    $('nav').hidden = true;
+    setMain(h('section', { class: 'panel' },
+      h('h2', { text: 'Kein Zugriff' }),
+      h('p', { class: 'muted', text: 'Diese E-Mail-Adresse ist für die Kind-Orga nicht freigeschaltet.' }),
+      h('button', { class: 'btn', type: 'button', onclick: signOut }, 'Abmelden')
+    ));
+  }
+
+  function showLogin(register) {
+    $('nav').hidden = true;
+    S.me = null;
+    renderWho();
+    var err = h('p', { class: 'err', hidden: true, role: 'alert' });
+    var mail = h('input', { type: 'email', id: 'login-mail', autocomplete: 'username', required: true, inputmode: 'email' });
+    var pw = h('input', { type: 'password', id: 'login-pw', required: true, minlength: register ? '8' : null,
+      autocomplete: register ? 'new-password' : 'current-password' });
+    var pw2 = register ? h('input', { type: 'password', id: 'login-pw2', required: true, autocomplete: 'new-password' }) : null;
+    var btn = h('button', { class: 'btn primary', type: 'submit' }, register ? 'Passwort festlegen und starten' : 'Anmelden');
+    var form = h('form', { class: 'panel', onsubmit: function (ev) {
+      ev.preventDefault();
+      err.hidden = true;
+      if (register && pw.value.length < 8) { err.textContent = 'Das Passwort braucht mindestens 8 Zeichen.'; err.hidden = false; return; }
+      if (register && pw.value !== pw2.value) { err.textContent = 'Die beiden Passwörter stimmen nicht überein.'; err.hidden = false; return; }
+      btn.disabled = true;
+      var go = register ? api.signUp(mail.value.trim(), pw.value) : api.signIn(mail.value.trim(), pw.value);
+      go.then(enter).catch(function (e) {
+        err.textContent = nice(e);
+        err.hidden = false;
+      }).then(function () { btn.disabled = false; });
+    } },
+      h('h2', { text: register ? 'Zum ersten Mal hier' : 'Anmelden' }),
+      h('p', { class: 'muted small', text: register
+        ? 'Gib deine E-Mail-Adresse ein und such dir ein Passwort aus. Das geht nur mit den zwei freigeschalteten Adressen.'
+        : 'Zugang haben nur Ercan und Vanessa.' }),
+      h('div', { class: 'field' }, h('label', { for: 'login-mail', text: 'E-Mail' }), mail),
+      h('div', { class: 'field' }, h('label', { for: 'login-pw', text: register ? 'Neues Passwort (mindestens 8 Zeichen)' : 'Passwort' }), pw),
+      register ? h('div', { class: 'field' }, h('label', { for: 'login-pw2', text: 'Passwort noch einmal' }), pw2) : null,
+      err, btn,
+      h('button', { class: 'btn quiet', type: 'button', onclick: function () { showLogin(!register); } },
+        register ? 'Ich habe schon ein Passwort' : 'Zum ersten Mal hier? Passwort festlegen')
+    );
+    setMain(form);
+  }
+
+  function signOut() {
+    Promise.resolve(api.signOut()).then(function () {
+      if (DEMO) { toast('In der Vorschau gibt es keine Anmeldung.'); return; }
+      S.rows = []; S.rowsKey = '';
+      showLogin();
+    });
+  }
+
+  // ---------- Laden ----------
+
+  function refresh(force) {
+    return api.list().then(function (rows) {
+      var key = JSON.stringify(rows);
+      var changed = key !== S.rowsKey;
+      S.rows = rows; S.rowsKey = key;
+      renderBadge();
+      if (!force && !changed) return;
+      if (S.view === 'neu' || S.view === 'mehr') return;       // Eingaben nicht überschreiben
+      var a = document.activeElement;
+      if (!force && a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return;
+      renderView();
+    }).catch(function (e) {
+      if (force) showMessage('Keine Verbindung', nice(e), true);
+    });
+  }
+
+  function needMine() {
+    var t = today();
+    return S.rows.filter(function (r) {
+      return r.status === 'offen' && r.created_by !== S.me && r.start_date >= t;
+    });
+  }
+
+  function renderBadge() {
+    var n = needMine().length;
+    var b = $('badge');
+    b.hidden = n === 0;
+    b.textContent = String(n);
+  }
+
+  // ---------- Ansichten ----------
+
+  function onHash() {
+    var v = location.hash.replace('#', '');
+    S.view = VIEWS.indexOf(v) >= 0 ? v : 'anfragen';
+    Array.prototype.forEach.call(document.querySelectorAll('.nav a'), function (a) {
+      if (a.getAttribute('data-view') === S.view) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+    if (S.me) { renderView(); window.scrollTo(0, 0); }
+  }
+
+  function demoBar() {
+    if (!DEMO) return null;
+    function opt(name) {
+      return h('label', {},
+        h('input', { type: 'radio', name: 'demo-as', id: 'demo-as-' + name, checked: S.me === name, onchange: function () {
+          api.demoSwitch(name);
+          S.act = null;
+          S.tg = null;
+          enter();
+        } }),
+        h('span', { text: name }));
+    }
+    return h('div', { class: 'demo' },
+      h('span', { text: 'Vorschau mit Beispieldaten. Nichts wird gespeichert oder verschickt.' }),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Ansehen als' }, opt('Ercan'), opt('Vanessa')));
+  }
+
+  function renderView() {
+    if (S.view === 'kalender') renderCalendar();
+    else if (S.view === 'neu') renderNew();
+    else if (S.view === 'mehr') renderMore();
+    else renderList();
+  }
+
+  // ----- Karte -----
+
+  function statusOf(r) {
+    if (r.status === 'offen' && r.start_date < today()) return 'abgelaufen';
+    return r.status;
+  }
+  var STATUS_LABEL = {
+    offen: 'Offen', angenommen: 'Angenommen', abgelehnt: 'Abgelehnt',
+    zurueckgezogen: 'Zurückgezogen', abgelaufen: 'Nicht beantwortet'
+  };
+
+  function handoverText(r) {
+    var mine = r.created_by === S.me;
+    if (r.handover === 'ich_hole') return mine ? 'Du holst ab' : r.created_by + ' holt ab';
+    if (r.handover === 'bitte_bringen') return mine ? S.other + ' bringt das Kind' : 'Du bringst das Kind';
+    return '';
+  }
+  function returnText(r) {
+    var mine = r.created_by === S.me;
+    if (r.return_mode === 'ich_bringe') return mine ? 'Du bringst zurück' : r.created_by + ' bringt zurück';
+    if (r.return_mode === 'bitte_holen') return mine ? S.other + ' holt ab' : 'Du holst ab';
+    return '';
+  }
+
+  function card(r, withActions) {
+    var st = statusOf(r);
+    var mine = r.created_by === S.me;
+    var facts = h('dl', { class: 'facts' });
+    if (r.handover) add(facts, [h('dt', { text: 'Übergabe' }), h('dd', { text: handoverText(r) })]);
+    if (r.end_date) {
+      var back = (r.end_date !== r.start_date ? fmtDay(r.end_date) + ', ' : '') + fmtTime(r.end_time);
+      add(facts, [h('dt', { text: 'Rückgabe' }), h('dd', { text: back + ', ' + returnText(r) })]);
+    }
+    if (r.kind === 'ins_bett' && !r.overnight) {
+      add(facts, [h('dt', { text: 'Ablauf' }), h('dd', { text: (mine ? 'Du kommst' : r.created_by + ' kommt') + ' zum Ins-Bett-Bringen vorbei' })]);
+    }
+
+    var el = h('article', { class: 'card ' + personClass(r.created_by) + (st === 'offen' || st === 'angenommen' ? '' : ' done') },
+      h('div', { class: 'card-head' },
+        h('span', { class: 'kind', text: (r.kind === 'abholen' ? 'Abholen' : 'Ins Bett bringen') + (r.overnight ? ' mit Übernachtung' : '') }),
+        h('span', { class: 'pill ' + st, text: STATUS_LABEL[st] })),
+      h('div', { class: 'when', text: fmtDay(r.start_date) + ', ' + fmtTime(r.start_time) }),
+      facts.children.length ? facts : null,
+      r.note ? h('p', { class: 'note' }, h('b', { text: 'Notiz: ' }), r.note) : null,
+      r.response_note ? h('p', { class: 'note' }, h('b', { text: 'Antwort von ' + r.responded_by + ': ' }), r.response_note) : null,
+      h('div', { class: 'by', text:
+        'Angefragt von ' + (mine ? 'dir' : r.created_by) + ' am ' + fmtStamp(r.created_at) +
+        (r.responded_at && r.status !== 'zurueckgezogen'
+          ? '. ' + STATUS_LABEL[r.status] + ' von ' + (r.responded_by === S.me ? 'dir' : r.responded_by) + ' am ' + fmtStamp(r.responded_at) + '.'
+          : '.') })
+    );
+    if (withActions) add(el, actions(r, st, mine));
+    return el;
+  }
+
+  function actions(r, st, mine) {
+    var open = S.act && S.act.id === r.id ? S.act.kind : null;
+
+    function start(kind) {
+      return function () { S.act = { id: r.id, kind: kind }; S.actNote = ''; renderView(); };
+    }
+    function cancel() { S.act = null; renderView(); }
+    function run(fn, done) {
+      return function () {
+        if (S.busy) return;
+        S.busy = true;
+        fn().then(function () {
+          S.act = null;
+          toast(done);
+          return refresh(true);
+        }).catch(function (e) { toast(nice(e)); }).then(function () { S.busy = false; });
+      };
+    }
+
+    if (!mine && st === 'offen') {
+      if (open === 'angenommen' || open === 'abgelehnt') {
+        var yes = open === 'angenommen';
+        var note = h('input', { type: 'text', id: 'act-note', maxlength: '500', value: S.actNote,
+          placeholder: yes ? 'z. B. Passt' : 'z. B. Da sind wir nicht da',
+          oninput: function (ev) { S.actNote = ev.target.value; } });
+        return h('div', { class: 'confirm' },
+          h('div', { class: 'field' }, h('label', { for: 'act-note', text: 'Kurze Antwort dazu (freiwillig)' }), note),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn ' + (yes ? 'ok' : 'no solid'), type: 'button',
+              onclick: run(function () { return api.respond(r.id, open, S.actNote.trim()); },
+                (yes ? 'Angenommen. ' : 'Abgelehnt. ') + r.created_by + ' wird benachrichtigt.') },
+              yes ? 'Annahme senden' : 'Ablehnung senden'),
+            h('button', { class: 'btn', type: 'button', onclick: cancel }, 'Abbrechen')));
+      }
+      return h('div', { class: 'row' },
+        h('button', { class: 'btn ok', type: 'button', onclick: start('angenommen') }, 'Annehmen'),
+        h('button', { class: 'btn no', type: 'button', onclick: start('abgelehnt') }, 'Ablehnen'));
+    }
+
+    if (mine && (st === 'offen' || st === 'angenommen') && lastDay(r) >= today()) {
+      if (open === 'zurueck') {
+        return h('div', { class: 'confirm' },
+          h('p', { class: 'hint', text: 'Die Anfrage bleibt im Verlauf sichtbar. ' + S.other + ' wird benachrichtigt.' }),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn no solid', type: 'button',
+              onclick: run(function () { return api.withdraw(r.id); }, 'Zurückgezogen. ' + S.other + ' wird benachrichtigt.') },
+              'Ja, zurückziehen'),
+            h('button', { class: 'btn', type: 'button', onclick: cancel }, 'Abbrechen')));
+      }
+      return h('div', { class: 'row' },
+        h('button', { class: 'btn quiet', type: 'button', onclick: start('zurueck') }, 'Anfrage zurückziehen'));
+    }
+    return null;
+  }
+
+  // ----- Anfragen -----
+
+  function byStart(a, b) { return (a.start_date + a.start_time).localeCompare(b.start_date + b.start_time); }
+
+  function renderList() {
+    var t = today();
+    var mineTodo = needMine().sort(byStart);
+    var waiting = S.rows.filter(function (r) { return r.status === 'offen' && r.created_by === S.me && r.start_date >= t; }).sort(byStart);
+    var planned = S.rows.filter(function (r) { return r.status === 'angenommen' && lastDay(r) >= t; }).sort(byStart);
+    var shown = {};
+    mineTodo.concat(waiting, planned).forEach(function (r) { shown[r.id] = true; });
+    var history = S.rows.filter(function (r) { return !shown[r.id]; })
+      .sort(function (a, b) { return byStart(b, a); });
+
+    function group(title, list) {
+      if (!list.length) return null;
+      return h('section', { class: 'group' }, h('h2', { text: title }),
+        list.map(function (r) { return card(r, true); }));
+    }
+
+    var lead = mineTodo.length
+      ? h('div', { class: 'lead todo', text: mineTodo.length === 1
+          ? '1 Anfrage wartet auf deine Antwort'
+          : mineTodo.length + ' Anfragen warten auf deine Antwort' })
+      : h('div', { class: 'lead', text: 'Nichts offen. Für dich gibt es gerade nichts zu beantworten.' });
+
+    setMain(
+      demoBar(),
+      lead,
+      S.telegram ? null : h('a', { class: 'lead todo', href: '#mehr', style: 'text-decoration:none;font-weight:500',
+        text: 'Telegram ist noch nicht verbunden. Du bekommst noch keine Nachrichten. Jetzt verbinden' }),
+      group('Wartet auf dich', mineTodo),
+      group('Wartet auf ' + S.other, waiting),
+      group('Abgemacht', planned),
+      !mineTodo.length && !waiting.length && !planned.length
+        ? h('a', { class: 'btn primary', href: '#neu' }, 'Neue Anfrage stellen') : null,
+      history.length
+        ? h('details', { class: 'group' }, h('summary', { text: 'Verlauf (' + history.length + ')' }),
+            h('div', { class: 'group' }, history.map(function (r) { return card(r, false); })))
+        : null
+    );
+  }
+
+  // ----- Kalender -----
+
+  function activeOn(day) {
+    return S.rows.filter(function (r) {
+      return (r.status === 'offen' || r.status === 'angenommen') && r.start_date <= day && lastDay(r) >= day;
+    }).sort(byStart);
+  }
+
+  function renderCalendar() {
+    var t = today();
+    if (!S.month) { var n = new Date(); S.month = { y: n.getFullYear(), m: n.getMonth() }; }
+    if (!S.selDay) S.selDay = t;
+    var y = S.month.y, m = S.month.m;
+
+    function shift(d) {
+      return function () {
+        var nd = new Date(y, m + d, 1);
+        S.month = { y: nd.getFullYear(), m: nd.getMonth() };
+        renderCalendar();
+      };
+    }
+
+    var grid = h('div', { class: 'cal' });
+    ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].forEach(function (w) { add(grid, h('div', { class: 'wd', text: w })); });
+    var first = new Date(y, m, 1);
+    var offset = (first.getDay() + 6) % 7;
+    var start = new Date(y, m, 1 - offset);
+    var cells = Math.ceil((offset + new Date(y, m + 1, 0).getDate()) / 7) * 7;
+    for (var i = 0; i < cells; i++) {
+      (function (d) {
+        var day = iso(d);
+        var list = activeOn(day);
+        var cls = 'day' + (d.getMonth() !== m ? ' out' : '') + (day === t ? ' today' : '') + (day === S.selDay ? ' sel' : '');
+        var label = fmtDay(day) + (list.length ? ', ' + list.length + (list.length === 1 ? ' Eintrag' : ' Einträge') : '');
+        add(grid, h('button', { class: cls, type: 'button', 'aria-label': label, 'aria-pressed': day === S.selDay ? 'true' : 'false',
+          onclick: function () { S.selDay = day; renderCalendar(); } },
+          String(d.getDate()),
+          h('span', { class: 'dots' }, list.slice(0, 3).map(function (r) {
+            return h('span', { class: 'dot ' + personClass(r.created_by) + (r.status === 'angenommen' ? ' fix' : '') });
+          }))));
+      })(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+    }
+
+    var names = [S.me, S.other].sort();
+    var dayList = activeOn(S.selDay);
+
+    setMain(
+      demoBar(),
+      h('section', { class: 'panel' },
+        h('div', { class: 'cal-head' },
+          h('button', { class: 'btn', type: 'button', 'aria-label': 'Voriger Monat', onclick: shift(-1) }, '‹'),
+          h('h2', { text: MONTHS[m] + ' ' + y }),
+          h('button', { class: 'btn', type: 'button', 'aria-label': 'Nächster Monat', onclick: shift(1) }, '›')),
+        grid,
+        h('div', { class: 'legend' },
+          h('span', {}, h('span', { class: 'dot pa fix' }), 'Anfrage von ' + names[0]),
+          h('span', {}, h('span', { class: 'dot pb fix' }), 'Anfrage von ' + names[1]),
+          h('span', {}, h('span', { class: 'dot pa' }), 'Ring: noch offen'))),
+      h('section', { class: 'group' },
+        h('h2', { text: fmtDay(S.selDay) }),
+        dayList.length
+          ? dayList.map(function (r) { return card(r, true); })
+          : h('p', { class: 'muted', text: 'An diesem Tag ist nichts eingetragen.' }),
+        S.selDay >= t
+          ? h('button', { class: 'btn', type: 'button', onclick: function () {
+              S.prefillDate = S.selDay;
+              location.hash = '#neu';
+            } }, 'Für diesen Tag anfragen')
+          : null)
+    );
+  }
+
+  // ----- Neue Anfrage -----
+
+  function renderNew() {
+    var t = today();
+    var startDate = S.prefillDate || addDays(t, 1);
+    S.prefillDate = null;
+    var timeTouched = false, endTouched = false;
+
+    function radio(name, id, value, label, checked) {
+      return h('label', {},
+        h('input', { type: 'radio', name: name, id: id, value: value, checked: checked, onchange: sync }),
+        h('span', { text: label }));
+    }
+
+    var fDate = h('input', { type: 'date', id: 'f-date', min: t, value: startDate, required: true, onchange: sync });
+    var fTime = h('input', { type: 'time', id: 'f-time', value: '15:00', required: true,
+      oninput: function () { timeTouched = true; } });
+    var fOver = h('input', { type: 'checkbox', id: 'f-overnight', onchange: sync });
+    var fEndDate = h('input', { type: 'date', id: 'f-enddate', min: t, onchange: function () { endTouched = true; } });
+    var fEndTime = h('input', { type: 'time', id: 'f-endtime', value: '18:00',
+      oninput: function () { endTouched = true; } });
+    var fNote = h('textarea', { id: 'f-note', maxlength: '500', placeholder: 'z. B. Sporttasche bitte mitgeben' });
+    var err = h('p', { class: 'err', hidden: true, role: 'alert' });
+    var btn = h('button', { class: 'btn primary', type: 'submit' }, 'Anfrage senden');
+
+    var gHandover = h('div', { class: 'field' },
+      h('span', { class: 'label', text: 'Übergabe: Wer holt das Kind?' }),
+      h('div', { class: 'seg' },
+        radio('handover', 'f-handover-ich', 'ich_hole', 'Ich hole ab', true),
+        radio('handover', 'f-handover-bitte', 'bitte_bringen', S.other + ' bringt', false)));
+    var gEndDate = h('div', { class: 'field' }, h('label', { for: 'f-enddate', text: 'Rückgabe am' }), fEndDate);
+    var gEndRow = h('div', { class: 'two' }, gEndDate,
+      h('div', { class: 'field' }, h('label', { for: 'f-endtime', text: 'Rückgabe um' }), fEndTime));
+    var gReturn = h('div', { class: 'field' },
+      h('span', { class: 'label', text: 'Rückgabe: Wer bringt das Kind zurück?' }),
+      h('div', { class: 'seg' },
+        radio('return', 'f-return-ich', 'ich_bringe', 'Ich bringe zurück', true),
+        radio('return', 'f-return-bitte', 'bitte_holen', S.other + ' holt ab', false)));
+    var gVisit = h('p', { class: 'hint', text: 'Du kommst zum Ins-Bett-Bringen vorbei. Eine Übergabe gibt es dabei nicht.' });
+
+    function val(name) {
+      var el = form.querySelector('input[name="' + name + '"]:checked');
+      return el ? el.value : null;
+    }
+
+    function sync() {
+      var kind = val('kind');
+      var over = fOver.checked;
+      var withHandover = kind === 'abholen' || over;
+      gHandover.hidden = !withHandover;
+      gEndRow.hidden = !withHandover;
+      gReturn.hidden = !withHandover;
+      gEndDate.hidden = !over;
+      gEndRow.style.gridTemplateColumns = over ? '' : '1fr';
+      gVisit.hidden = withHandover;
+      if (!timeTouched) fTime.value = kind === 'abholen' ? '15:00' : '19:00';
+      if (!endTouched) fEndTime.value = over ? '09:00' : '18:00';
+      if (over && fDate.value && (!fEndDate.value || fEndDate.value <= fDate.value)) fEndDate.value = addDays(fDate.value, 1);
+      if (fDate.value) fEndDate.min = addDays(fDate.value, 1);
+    }
+
+    var form = h('form', { class: 'panel', onsubmit: function (ev) {
+      ev.preventDefault();
+      err.hidden = true;
+      var kind = val('kind');
+      var over = fOver.checked;
+      var withHandover = kind === 'abholen' || over;
+      var row = {
+        kind: kind,
+        start_date: fDate.value,
+        start_time: fTime.value,
+        overnight: over,
+        note: fNote.value.trim()
+      };
+      var problem = '';
+      if (!row.start_date || !row.start_time) problem = 'Bitte Datum und Uhrzeit angeben.';
+      else if (row.start_date < today()) problem = 'Das Datum liegt in der Vergangenheit.';
+      if (!problem && withHandover) {
+        row.handover = val('handover');
+        row.return_mode = val('return');
+        row.end_date = over ? fEndDate.value : row.start_date;
+        row.end_time = fEndTime.value;
+        if (!row.end_date || !row.end_time) problem = 'Bitte die Rückgabe vollständig angeben.';
+        else if (over && row.end_date <= row.start_date) problem = 'Bei Übernachtung muss die Rückgabe an einem späteren Tag sein.';
+        else if (row.end_date + row.end_time <= row.start_date + row.start_time) problem = 'Die Rückgabe muss nach dem Beginn liegen.';
+      }
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+
+      btn.disabled = true;
+      api.create(row).then(function () {
+        toast('Anfrage gesendet. ' + S.other + ' wird benachrichtigt.');
+        return refresh(true);
+      }).then(function () {
+        location.hash = '#anfragen';
+      }).catch(function (e) {
+        err.textContent = nice(e);
+        err.hidden = false;
+      }).then(function () { btn.disabled = false; });
+    } },
+      h('h2', { text: 'Neue Anfrage an ' + S.other }),
+      h('div', { class: 'field' },
+        h('span', { class: 'label', text: 'Worum geht es?' }),
+        h('div', { class: 'seg' },
+          radio('kind', 'f-kind-abholen', 'abholen', 'Abholen', true),
+          radio('kind', 'f-kind-bett', 'ins_bett', 'Ins Bett bringen', false))),
+      h('div', { class: 'two' },
+        h('div', { class: 'field' }, h('label', { for: 'f-date', text: 'Datum' }), fDate),
+        h('div', { class: 'field' }, h('label', { for: 'f-time', text: 'Uhrzeit' }), fTime)),
+      h('label', { class: 'check', for: 'f-overnight' }, fOver, 'Mit Übernachtung'),
+      gVisit, gHandover, gEndRow, gReturn,
+      h('div', { class: 'field' }, h('label', { for: 'f-note', text: 'Notiz (freiwillig)' }), fNote),
+      err, btn,
+      h('p', { class: 'hint', text: 'Ihr bekommt beide eine Nachricht. ' + S.other + ' nimmt an oder lehnt ab.' })
+    );
+
+    setMain(demoBar(), form);
+    sync();
+  }
+
+  // ----- Mehr: Telegram, Passwort, Abmelden -----
+
+  function renderMore() {
+    setMain(demoBar(), S.admin ? adminPanel() : null, telegramPanel(), DEMO ? null : passwordPanel(),
+      h('section', { class: 'panel' },
+        h('h2', { text: 'Abmelden' }),
+        h('p', { class: 'muted small', text: 'Auf diesem Gerät bleibst du sonst angemeldet.' }),
+        h('button', { class: 'btn', type: 'button', onclick: signOut }, 'Abmelden')));
+  }
+
+  function telegramPanel() {
+    var msg = S.tg && S.tg.msg ? h('p', { class: 'hint', role: 'status', text: S.tg.msg }) : null;
+
+    function go(fn) {
+      return function () {
+        fn().catch(function (e) {
+          S.tg = Object.assign({}, S.tg, { msg: nice(e) });
+        }).then(renderMore);
+      };
+    }
+    function reload() { return api.whoami().then(applyMe); }
+
+    if (!S.botReady) {
+      return h('section', { class: 'panel' },
+        h('div', { class: 'card-head' }, h('h2', { text: 'Telegram' }), h('span', { class: 'pill abgelaufen', text: 'Noch nicht bereit' })),
+        h('p', { class: 'muted small', text: S.admin
+          ? 'Trag zuerst oben den Bot-Token ein. Danach kannst du Telegram verbinden.'
+          : 'Der Bot ist noch nicht eingerichtet. Sobald das erledigt ist, kannst du Telegram hier verbinden.' }));
+    }
+
+    if (S.telegram) {
+      return h('section', { class: 'panel' },
+        h('div', { class: 'card-head' }, h('h2', { text: 'Telegram' }), h('span', { class: 'pill angenommen', text: 'Verbunden' })),
+        h('p', { class: 'muted small', text: 'Du bekommst jede Anfrage und jede Antwort als Nachricht vom Bot.' }),
+        msg,
+        h('div', { class: 'row' },
+          h('button', { class: 'btn', type: 'button', onclick: go(function () {
+            return api.tgTest().then(function () { S.tg = { msg: 'Testnachricht ist unterwegs.' }; });
+          }) }, 'Testnachricht senden'),
+          h('button', { class: 'btn quiet', type: 'button', onclick: go(function () {
+            return api.tgUnlink().then(reload).then(function () { S.tg = { msg: 'Verbindung getrennt.' }; });
+          }) }, 'Trennen')));
+    }
+
+    var steps = null;
+    if (S.tg && S.tg.code) {
+      var link = S.tg.bot ? 'https://t.me/' + encodeURIComponent(S.tg.bot) + '?start=' + encodeURIComponent(S.tg.code) : null;
+      steps = h('ol', { class: 'steps' },
+        h('li', {}, link
+          ? h('a', { class: 'btn', href: link, target: '_blank', rel: 'noopener' }, 'Bot in Telegram öffnen')
+          : 'Öffne den Bot in Telegram.'),
+        h('li', {}, 'Tippe dort auf „Start“. Falls kein Start-Knopf kommt, schick dem Bot diesen Code: ',
+          h('span', { class: 'code', text: S.tg.code })),
+        h('li', {}, h('button', { class: 'btn primary', type: 'button', onclick: go(function () {
+          return api.tgCheck().then(function (ok) {
+            if (!ok) { S.tg = Object.assign({}, S.tg, { msg: 'Noch nichts angekommen. Erst im Bot auf „Start“ tippen, dann hier noch einmal prüfen.' }); return; }
+            return reload().then(function () { S.tg = { msg: 'Verbunden. Der Bot hat dir eine Bestätigung geschickt.' }; });
+          });
+        }) }, 'Verbindung prüfen')));
+    }
+
+    var chat = h('input', { type: 'text', id: 'tg-chat', inputmode: 'numeric', placeholder: 'z. B. 123456789' });
+
+    return h('section', { class: 'panel' },
+      h('div', { class: 'card-head' }, h('h2', { text: 'Telegram' }), h('span', { class: 'pill offen', text: 'Nicht verbunden' })),
+      h('p', { class: 'muted small', text: 'Verbinde Telegram, damit du bei jeder Anfrage und jeder Antwort sofort eine Nachricht bekommst.' }),
+      steps || h('button', { class: 'btn primary', type: 'button', onclick: go(function () {
+        return api.tgStart().then(function (r) { S.tg = { code: r.code, bot: r.bot }; });
+      }) }, 'Telegram verbinden'),
+      msg,
+      h('details', {},
+        h('summary', { class: 'small muted', text: 'Klappt nicht? Chat-ID von Hand eintragen' }),
+        h('div', { class: 'confirm', style: 'padding-top:10px' },
+          h('div', { class: 'field' }, h('label', { for: 'tg-chat', text: 'Deine Telegram-Chat-ID' }), chat),
+          h('button', { class: 'btn', type: 'button', onclick: go(function () {
+            var v = chat.value.trim();
+            if (!/^-?\d{4,16}$/.test(v)) { S.tg = Object.assign({}, S.tg, { msg: 'Die Chat-ID besteht nur aus Ziffern.' }); return Promise.resolve(); }
+            return api.tgSet(Number(v)).then(reload).then(function () { S.tg = { msg: 'Gespeichert. Schick dir zur Probe eine Testnachricht.' }; });
+          }) }, 'Chat-ID speichern'))));
+  }
+
+  function adminPanel() {
+    var token = h('input', { type: 'password', id: 'admin-token', autocomplete: 'off', required: true,
+      placeholder: 'Token vom BotFather' });
+    var name = h('input', { type: 'text', id: 'admin-botname', autocomplete: 'off', placeholder: 'z. B. kindorga_bot' });
+    var nameField = h('div', { class: 'field', hidden: true },
+      h('label', { for: 'admin-botname', text: 'Benutzername des Bots (ohne @)' }), name);
+    var info = h('p', { class: 'hint', hidden: true, role: 'status' });
+    var btn = h('button', { class: 'btn primary', type: 'submit' }, S.botReady ? 'Token ersetzen' : 'Bot speichern');
+    return h('form', { class: 'panel', onsubmit: function (ev) {
+      ev.preventDefault();
+      info.hidden = false;
+      btn.disabled = true;
+      var url = /^https:/.test(location.protocol) ? location.origin + location.pathname : '';
+      api.adminSetBot(token.value.trim(), name.value.trim(), url).then(function (r) {
+        if (r && !r.checked && !r.bot) {
+          nameField.hidden = false;
+          info.textContent = 'Gespeichert. Trag noch den Benutzernamen des Bots ein und speichere erneut.';
+          btn.disabled = false;
+          return;
+        }
+        return api.whoami().then(applyMe).then(function () {
+          toast('Bot gespeichert. Jetzt Telegram verbinden.');
+          renderMore();
+        });
+      }).catch(function (e) {
+        info.textContent = nice(e);
+        btn.disabled = false;
+      });
+    } },
+      h('div', { class: 'card-head' }, h('h2', { text: 'Einrichtung' }),
+        h('span', { class: 'pill ' + (S.botReady ? 'angenommen' : 'offen'), text: S.botReady ? 'Bot eingetragen' : 'Bot fehlt' })),
+      h('p', { class: 'muted small', text: S.botReady
+        ? 'Der Bot' + (S.bot ? ' @' + S.bot : '') + ' verschickt die Nachrichten. Diesen Bereich siehst nur du.'
+        : 'Füge hier den Token ein, den dir der BotFather in Telegram geschickt hat. Diesen Bereich siehst nur du.' }),
+      h('div', { class: 'field' }, h('label', { for: 'admin-token', text: 'Bot-Token' }), token),
+      nameField, info, btn);
+  }
+
+  function passwordPanel() {
+    var p1 = h('input', { type: 'password', id: 'pw-new', autocomplete: 'new-password', minlength: '8', required: true });
+    var p2 = h('input', { type: 'password', id: 'pw-repeat', autocomplete: 'new-password', minlength: '8', required: true });
+    var info = h('p', { class: 'hint', hidden: true, role: 'status' });
+    var btn = h('button', { class: 'btn', type: 'submit' }, 'Passwort ändern');
+    return h('form', { class: 'panel', onsubmit: function (ev) {
+      ev.preventDefault();
+      info.hidden = false;
+      if (p1.value.length < 8) { info.textContent = 'Mindestens 8 Zeichen.'; return; }
+      if (p1.value !== p2.value) { info.textContent = 'Die beiden Eingaben stimmen nicht überein.'; return; }
+      btn.disabled = true;
+      api.changePassword(p1.value).then(function () {
+        p1.value = ''; p2.value = '';
+        info.textContent = 'Passwort geändert.';
+      }).catch(function (e) { info.textContent = nice(e); })
+        .then(function () { btn.disabled = false; });
+    } },
+      h('h2', { text: 'Passwort ändern' }),
+      h('div', { class: 'field' }, h('label', { for: 'pw-new', text: 'Neues Passwort' }), p1),
+      h('div', { class: 'field' }, h('label', { for: 'pw-repeat', text: 'Noch einmal' }), p2),
+      info, btn);
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
