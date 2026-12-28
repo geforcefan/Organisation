@@ -343,6 +343,45 @@ details.group > summary {
   user-select: all;
 }
 ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+
+/* Auswahl der Art */
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choice {
+  appearance: none;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 11px 14px;
+  min-height: 58px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.choice b { font-weight: 600; }
+.choice span { font-size: 14px; color: var(--muted); }
+.choice[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* Vorschlag und Verlauf in der Karte */
+.prop {
+  border: 1px dashed var(--open);
+  background: var(--open-soft);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 15px;
+}
+.prop h3 { font-family: var(--font-body); font-size: 14px; font-weight: 700; color: var(--open); }
+.prop ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.prop .note { background: var(--surface); }
+.was { color: var(--muted); }
+.hist summary { font-size: 13px; color: var(--muted); cursor: pointer; padding: 4px 0; }
+.hist ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+.edit { border-top: 1px solid var(--line); padding-top: 12px; }
 </style>
 </head>
 <body>
@@ -416,12 +455,28 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     if (s === addDays(today(), 1)) return 'Morgen, ' + base;
     return base;
   }
-  function fmtTime(t) { return t ? t.slice(0, 5) + ' Uhr' : ''; }
+  function hm(t) { return t ? String(t).slice(0, 5) : ''; }
   function fmtStamp(ts) {
     var d = new Date(ts);
     return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '. um ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' Uhr';
   }
   function lastDay(r) { return r.end_date || r.start_date; }
+
+  // Zeitraum als Text, z. B. "Mi, 30.12.2026, 15:00 bis 18:00 Uhr"
+  function whenText(v) {
+    if (!v.end_date || !v.end_time) return fmtDay(v.start_date) + ', ' + hm(v.start_time) + ' Uhr';
+    if (v.end_date === v.start_date) return fmtDay(v.start_date) + ', ' + hm(v.start_time) + ' bis ' + hm(v.end_time) + ' Uhr';
+    return fmtDay(v.start_date) + ', ' + hm(v.start_time) + ' Uhr bis ' + fmtDay(v.end_date) + ', ' + hm(v.end_time) + ' Uhr';
+  }
+  function vals(r) {
+    return { overnight: !!r.overnight, start_date: r.start_date, start_time: hm(r.start_time),
+             end_date: r.end_date, end_time: hm(r.end_time), hinweg: r.hinweg, rueckweg: r.rueckweg };
+  }
+  function propVals(r) {
+    var p = r.proposal || {};
+    return { overnight: !!p.overnight, start_date: p.start_date, start_time: hm(p.start_time),
+             end_date: p.end_date, end_time: hm(p.end_time), hinweg: p.hinweg, rueckweg: p.rueckweg };
+  }
 
   var toastTimer = null;
   function toast(msg) {
@@ -469,13 +524,29 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
         return sb.rpc('admin_set_bot', { p_token: token, p_username: username || '', p_url: url || '' }).then(must);
       },
       list: function () {
-        return sb.from('requests').select('*').order('start_date').order('start_time').then(must);
+        return Promise.all([
+          sb.from('requests').select('*').order('start_date').order('start_time').then(must),
+          sb.from('request_events').select('request_id, at, actor, summary').order('at').then(must)
+            .catch(function () { return []; })
+        ]).then(function (res) { return { rows: res[0], events: res[1] }; });
       },
       create: function (row) { return sb.from('requests').insert(row).then(must); },
       respond: function (id, decision, note) {
         return sb.rpc('respond_request', { p_id: id, p_decision: decision, p_note: note || '' }).then(must);
       },
       withdraw: function (id) { return sb.rpc('withdraw_request', { p_id: id }).then(must); },
+      propose: function (id, v, note) {
+        return sb.rpc('propose_change', {
+          p_id: id, p_overnight: v.overnight,
+          p_start_date: v.start_date, p_start_time: v.start_time,
+          p_end_date: v.end_date, p_end_time: v.end_time,
+          p_hinweg: v.hinweg, p_rueckweg: v.rueckweg, p_note: note || ''
+        }).then(must);
+      },
+      answerProposal: function (id, accept, note) {
+        return sb.rpc('answer_proposal', { p_id: id, p_accept: accept, p_note: note || '' }).then(must);
+      },
+      cancelProposal: function (id) { return sb.rpc('cancel_proposal', { p_id: id }).then(must); },
       tgStart: function () { return sb.rpc('telegram_link_start').then(must); },
       tgCheck: function () { return sb.rpc('telegram_link_check').then(must); },
       tgSet: function (chat) { return sb.rpc('telegram_set_chat', { p_chat: chat }).then(must); },
@@ -491,51 +562,112 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     var t = today();
     var who = 'Ercan';
     var n = 0;
+    var events = [];
+    function stamp(minAgo) { return new Date(Date.now() - (minAgo || 0) * 60000).toISOString(); }
+    function ev(r, actor, summary, minAgo) { events.push({ request_id: r.id, at: stamp(minAgo), actor: actor, summary: summary }); }
     function row(o) {
-      return Object.assign({
-        id: 'demo-' + (++n), created_at: new Date(Date.now() - n * 5400000).toISOString(),
-        overnight: false, handover: null, end_date: null, end_time: null, return_mode: null,
-        note: '', status: 'offen', responded_by: null, responded_at: null, response_note: ''
+      var r = Object.assign({
+        id: 'demo-' + (++n), created_at: stamp(n * 90),
+        overnight: false, end_date: o.start_date, hinweg: 'host', rueckweg: 'host',
+        note: '', status: 'offen', responded_by: null, responded_at: null, response_note: '',
+        proposal: null, proposed_by: null, proposed_at: null, proposal_note: ''
       }, o);
+      ev(r, r.created_by, 'Neue Anfrage von ' + r.created_by, n * 90);
+      if (r.responded_by) ev(r, r.responded_by, r.responded_by + ' hat die Anfrage von ' + r.created_by + ' ' + r.status, n * 60);
+      return r;
     }
     var rows = [
-      row({ created_by: 'Vanessa', kind: 'abholen', start_date: addDays(t, 3), start_time: '15:00:00',
-            handover: 'ich_hole', end_date: addDays(t, 3), end_time: '18:00:00', return_mode: 'ich_bringe' }),
-      row({ created_by: 'Ercan', kind: 'abholen', start_date: addDays(t, 6), start_time: '10:00:00',
-            handover: 'bitte_bringen', end_date: addDays(t, 6), end_time: '17:00:00', return_mode: 'bitte_holen',
-            note: 'Schwimmsachen bitte mitgeben.' }),
-      row({ created_by: 'Vanessa', kind: 'ins_bett', start_date: addDays(t, 1), start_time: '19:00:00',
-            status: 'angenommen', responded_by: 'Ercan', responded_at: new Date().toISOString() }),
-      row({ created_by: 'Vanessa', kind: 'ins_bett', start_date: addDays(t, 9), start_time: '18:30:00', overnight: true,
-            handover: 'ich_hole', end_date: addDays(t, 10), end_time: '09:30:00', return_mode: 'ich_bringe',
-            status: 'angenommen', responded_by: 'Ercan', responded_at: new Date().toISOString() }),
-      row({ created_by: 'Ercan', kind: 'abholen', start_date: addDays(t, -4), start_time: '14:00:00',
-            handover: 'ich_hole', end_date: addDays(t, -4), end_time: '17:00:00', return_mode: 'ich_bringe',
-            status: 'abgelehnt', responded_by: 'Vanessa', responded_at: new Date(Date.now() - 5 * 86400000).toISOString(),
-            response_note: 'Da sind wir beim Kinderarzt.' })
+      row({ created_by: 'Vanessa', kind: 'ins_bett', overnight: true, start_date: addDays(t, 3), start_time: '18:00:00',
+            end_date: addDays(t, 4), end_time: '09:00:00', hinweg: 'host', rueckweg: 'host' }),
+      row({ created_by: 'Ercan', kind: 'abholen', start_date: addDays(t, 6), start_time: '10:00:00', end_time: '17:00:00',
+            hinweg: 'host', rueckweg: 'guest', note: 'Schwimmsachen sind im Rucksack.' }),
+      row({ created_by: 'Vanessa', kind: 'ins_bett', start_date: addDays(t, 1), start_time: '18:30:00', end_time: '20:00:00',
+            hinweg: 'host', rueckweg: 'guest', status: 'angenommen', responded_by: 'Ercan', responded_at: stamp(200) }),
+      row({ created_by: 'Vanessa', kind: 'abholen', start_date: addDays(t, 9), start_time: '14:00:00', end_time: '17:00:00',
+            hinweg: 'guest', rueckweg: 'guest', status: 'angenommen', responded_by: 'Ercan', responded_at: stamp(300) }),
+      row({ created_by: 'Ercan', kind: 'abholen', start_date: addDays(t, -4), start_time: '14:00:00', end_time: '17:00:00',
+            hinweg: 'host', rueckweg: 'host', status: 'abgelehnt', responded_by: 'Vanessa', responded_at: stamp(7200),
+            response_note: 'Da bin ich beim Arzt.' })
     ];
+    // Beispiel für einen Änderungswunsch
+    rows[2].proposal = { overnight: false, start_date: rows[2].start_date, start_time: '19:00:00',
+                         end_date: rows[2].start_date, end_time: '20:30:00', hinweg: 'host', rueckweg: 'guest' };
+    rows[2].proposed_by = 'Vanessa'; rows[2].proposed_at = stamp(30); rows[2].proposal_note = 'Ich schaffe es erst später.';
+    ev(rows[2], 'Vanessa', 'Änderungswunsch von Vanessa zum abgemachten Termin', 30);
+
     var linked = { Ercan: false, Vanessa: false };
     function ok(v) { return Promise.resolve(v); }
     function find(id) { return rows.filter(function (r) { return r.id === id; })[0]; }
+    function clearProp(r) { r.proposal = null; r.proposed_by = null; r.proposed_at = null; r.proposal_note = ''; }
+    function same(a, b) {
+      return !!a.overnight === !!b.overnight && a.start_date === b.start_date && hm(a.start_time) === hm(b.start_time) &&
+        a.end_date === b.end_date && hm(a.end_time) === hm(b.end_time) && a.hinweg === b.hinweg && a.rueckweg === b.rueckweg;
+    }
     return {
       demoSwitch: function (name) { who = name; },
       session: function () { return ok({ demo: true }); },
       signIn: function () { return ok(); },
-      signOut: function () { return ok(); },
       signUp: function () { return ok(); },
+      signOut: function () { return ok(); },
       whoami: function () {
-        return ok({ name: who, other: who === 'Ercan' ? 'Vanessa' : 'Ercan', telegram: linked[who],
+        return ok({ name: who, other: who === 'Ercan' ? 'Vanessa' : 'Ercan', host: 'Ercan', telegram: linked[who],
                     admin: who === 'Ercan', bot: 'beispiel_bot', bot_ready: true });
       },
       adminSetBot: function () { return ok({ bot: 'beispiel_bot', checked: true }); },
-      list: function () { return ok(rows.map(function (r) { return Object.assign({}, r); })); },
-      create: function (r) { rows.push(row(Object.assign({}, r, { created_by: who, created_at: new Date().toISOString() }))); return ok(); },
-      respond: function (id, decision, note) {
-        var r = find(id);
-        r.status = decision; r.responded_by = who; r.responded_at = new Date().toISOString(); r.response_note = note || '';
+      list: function () {
+        return ok({ rows: rows.map(function (r) { return Object.assign({}, r); }), events: events.slice() });
+      },
+      create: function (r) {
+        var nr = row(Object.assign({}, r, { created_by: who, created_at: stamp(0) }));
+        rows.push(nr);
         return ok();
       },
-      withdraw: function (id) { find(id).status = 'zurueckgezogen'; return ok(); },
+      respond: function (id, decision, note) {
+        var r = find(id);
+        r.status = decision; r.responded_by = who; r.responded_at = stamp(0); r.response_note = note || '';
+        clearProp(r);
+        ev(r, who, who + ' hat die Anfrage von ' + r.created_by + ' ' + decision);
+        return ok();
+      },
+      withdraw: function (id) {
+        var r = find(id);
+        ev(r, who, who + (r.status === 'angenommen' ? ' hat den abgemachten Termin abgesagt' : ' hat die Anfrage zurückgezogen'));
+        r.status = 'zurueckgezogen'; clearProp(r);
+        return ok();
+      },
+      propose: function (id, v, note) {
+        var r = find(id);
+        if (same(r, v)) return Promise.reject(new Error('Es hat sich nichts geändert'));
+        if (r.status === 'offen' && r.created_by === who) {
+          Object.assign(r, v); clearProp(r);
+          ev(r, who, who + ' hat die Anfrage geändert');
+          return ok('geaendert');
+        }
+        r.proposal = Object.assign({}, v); r.proposed_by = who; r.proposed_at = stamp(0); r.proposal_note = note || '';
+        ev(r, who, r.status === 'offen'
+          ? 'Gegenvorschlag von ' + who + ' zur Anfrage von ' + r.created_by
+          : 'Änderungswunsch von ' + who + ' zum abgemachten Termin');
+        return ok('vorgeschlagen');
+      },
+      answerProposal: function (id, accept) {
+        var r = find(id);
+        var by = r.proposed_by;
+        var what = r.status === 'offen' ? 'Gegenvorschlag' : 'Änderungswunsch';
+        if (accept) {
+          Object.assign(r, r.proposal);
+          if (r.status === 'offen') { r.responded_by = by; r.responded_at = stamp(0); }
+          r.status = 'angenommen';
+        }
+        clearProp(r);
+        ev(r, who, who + ' hat den ' + what + ' von ' + by + (accept ? ' angenommen' : ' abgelehnt'));
+        return ok();
+      },
+      cancelProposal: function (id) {
+        var r = find(id);
+        clearProp(r);
+        ev(r, who, who + ' hat den Vorschlag zurückgezogen');
+        return ok();
+      },
       tgStart: function () { return ok({ code: 'BEISPIEL', bot: '' }); },
       tgCheck: function () { linked[who] = true; return ok(true); },
       tgSet: function () { linked[who] = true; return ok(); },
@@ -549,22 +681,70 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 
   var api;
   var S = {
-    me: null, other: null, telegram: false,
-    admin: false, bot: '', botReady: false,
-    rows: [], rowsKey: '',
+    me: null, other: null, host: null, guest: null, iAmHost: false,
+    telegram: false, admin: false, bot: '', botReady: false,
+    rows: [], events: {}, dataKey: '',
     view: 'anfragen',
-    act: null,            // { id, kind: 'angenommen' | 'abgelehnt' | 'zurueck' }
+    act: null,            // { id, kind } : welche Karte gerade eine Rückfrage oder das Ändern-Formular zeigt
     actNote: '',
     busy: false,
     month: null, selDay: null,
     prefillDate: null,
-    tg: null              // { code, bot, msg }
+    tg: null
   };
   var VIEWS = ['anfragen', 'kalender', 'neu', 'mehr'];
 
   function personClass(name) {
     var names = [S.me, S.other].filter(Boolean).sort();
     return name === names[0] ? 'pa' : 'pb';
+  }
+
+  // ---------- Wer fährt: Texte ----------
+  // host  = dort wohnt das Kind
+  // guest = kommt zu Besuch oder nimmt das Kind für eine Zeit zu sich
+
+  function kindTitle(kind, overnight) {
+    if (kind === 'abholen') return 'Der Kleine bei ' + S.guest;
+    return (overnight ? 'Übernachtung bei ' : 'Besuch bei ') + S.host;
+  }
+
+  // Beschreibung in der Karte ("Du holst Vanessa ab")
+  function legText(kind, leg, who) {
+    var H = S.host, G = S.guest, hv = S.iAmHost;
+    if (who !== 'host' && who !== 'guest') return 'nicht angegeben';
+    if (kind === 'abholen') {
+      if (leg === 'hin') {
+        if (who === 'host') return hv ? 'Du bringst den Kleinen' : H + ' bringt den Kleinen';
+        return hv ? G + ' holt den Kleinen ab' : 'Du holst den Kleinen ab';
+      }
+      if (who === 'host') return hv ? 'Du holst den Kleinen ab' : H + ' holt den Kleinen ab';
+      return hv ? G + ' bringt den Kleinen zurück' : 'Du bringst den Kleinen zurück';
+    }
+    if (leg === 'hin') {
+      if (who === 'host') return hv ? 'Du holst ' + G + ' ab' : H + ' holt dich ab';
+      return hv ? G + ' kommt selbst' : 'Du kommst selbst';
+    }
+    if (who === 'host') return hv ? 'Du fährst ' + G + ' zurück' : H + ' fährt dich zurück';
+    return hv ? G + ' fährt selbst zurück' : 'Du fährst selbst zurück';
+  }
+
+  // Beschriftung der Auswahl im Formular ("Ich hole Vanessa ab")
+  function legChoice(kind, leg, who) {
+    var H = S.host, G = S.guest, hv = S.iAmHost;
+    if (kind === 'abholen') {
+      if (leg === 'hin') {
+        if (who === 'host') return hv ? 'Ich bringe ihn' : H + ' bringt ihn';
+        return hv ? G + ' holt ihn ab' : 'Ich hole ihn ab';
+      }
+      if (who === 'host') return hv ? 'Ich hole ihn ab' : H + ' holt ihn ab';
+      return hv ? G + ' bringt ihn zurück' : 'Ich bringe ihn zurück';
+    }
+    if (leg === 'hin') {
+      if (who === 'host') return hv ? 'Ich hole ' + G + ' ab' : H + ' holt mich ab';
+      return hv ? G + ' kommt selbst' : 'Ich komme selbst';
+    }
+    if (who === 'host') return hv ? 'Ich fahre ' + G + ' zurück' : H + ' fährt mich zurück';
+    return hv ? G + ' fährt selbst' : 'Ich fahre selbst';
   }
 
   // ---------- Start und Anmeldung ----------
@@ -592,6 +772,9 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     return api.whoami().then(function (me) {
       if (!me) { showNoAccess(); return; }
       S.me = me.name; S.other = me.other || 'die andere Person';
+      S.host = me.host || S.me;
+      S.iAmHost = S.host === S.me;
+      S.guest = S.iAmHost ? S.other : S.me;
       applyMe(me);
       $('nav').hidden = false;
       renderWho();
@@ -662,7 +845,7 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
       h('h2', { text: register ? 'Zum ersten Mal hier' : 'Anmelden' }),
       h('p', { class: 'muted small', text: register
         ? 'Gib deine E-Mail-Adresse ein und such dir ein Passwort aus. Das geht nur mit den zwei freigeschalteten Adressen.'
-        : 'Zugang haben nur Ercan und Vanessa.' }),
+        : 'Zugang haben nur die zwei freigeschalteten Personen.' }),
       h('div', { class: 'field' }, h('label', { for: 'login-mail', text: 'E-Mail' }), mail),
       h('div', { class: 'field' }, h('label', { for: 'login-pw', text: register ? 'Neues Passwort (mindestens 8 Zeichen)' : 'Passwort' }), pw),
       register ? h('div', { class: 'field' }, h('label', { for: 'login-pw2', text: 'Passwort noch einmal' }), pw2) : null,
@@ -676,7 +859,7 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
   function signOut() {
     Promise.resolve(api.signOut()).then(function () {
       if (DEMO) { toast('In der Vorschau gibt es keine Anmeldung.'); return; }
-      S.rows = []; S.rowsKey = '';
+      S.rows = []; S.events = {}; S.dataKey = '';
       showLogin();
     });
   }
@@ -684,13 +867,18 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
   // ---------- Laden ----------
 
   function refresh(force) {
-    return api.list().then(function (rows) {
-      var key = JSON.stringify(rows);
-      var changed = key !== S.rowsKey;
-      S.rows = rows; S.rowsKey = key;
+    return api.list().then(function (data) {
+      var key = JSON.stringify(data);
+      var changed = key !== S.dataKey;
+      S.rows = data.rows; S.dataKey = key;
+      S.events = {};
+      (data.events || []).forEach(function (e) {
+        (S.events[e.request_id] = S.events[e.request_id] || []).push(e);
+      });
       renderBadge();
       if (!force && !changed) return;
-      if (S.view === 'neu' || S.view === 'mehr') return;       // Eingaben nicht überschreiben
+      if (!force && S.act) return;                               // offene Rückfrage oder Formular nicht überschreiben
+      if (S.view === 'neu' || S.view === 'mehr') return;         // Eingaben nicht überschreiben
       var a = document.activeElement;
       if (!force && a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return;
       renderView();
@@ -699,12 +887,21 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     });
   }
 
-  function needMine() {
-    var t = today();
-    return S.rows.filter(function (r) {
-      return r.status === 'offen' && r.created_by !== S.me && r.start_date >= t;
-    });
+  function statusOf(r) {
+    if (r.status === 'offen' && r.start_date < today()) return 'abgelaufen';
+    return r.status;
   }
+  function isLive(r) {
+    return (r.status === 'offen' || r.status === 'angenommen') && statusOf(r) !== 'abgelaufen' && lastDay(r) >= today();
+  }
+  // Wartet diese Anfrage auf mich, auf die andere Person, oder auf niemanden?
+  function waitsFor(r) {
+    if (!isLive(r)) return null;
+    if (r.proposal) return r.proposed_by === S.me ? 'other' : 'me';
+    if (r.status === 'offen') return r.created_by === S.me ? 'other' : 'me';
+    return null;
+  }
+  function needMine() { return S.rows.filter(function (r) { return waitsFor(r) === 'me'; }); }
 
   function renderBadge() {
     var n = needMine().length;
@@ -718,6 +915,7 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
   function onHash() {
     var v = location.hash.replace('#', '');
     S.view = VIEWS.indexOf(v) >= 0 ? v : 'anfragen';
+    S.act = null;
     Array.prototype.forEach.call(document.querySelectorAll('.nav a'), function (a) {
       if (a.getAttribute('data-view') === S.view) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
@@ -749,63 +947,172 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     else renderList();
   }
 
-  // ----- Karte -----
+  // ---------- Felder für Zeit und Wege (für neue Anfragen und fürs Ändern) ----------
 
-  function statusOf(r) {
-    if (r.status === 'offen' && r.start_date < today()) return 'abgelaufen';
-    return r.status;
+  function valueFields(prefix, opts) {
+    var kind = opts.kind, overnight = !!opts.overnight;
+    var init = opts.init;
+    var t = today();
+    var touched = { start: !!init, end: !!init };
+    function id(x) { return prefix + '-' + x; }
+
+    var fDate = h('input', { type: 'date', id: id('date'), min: t, required: true,
+      value: init ? init.start_date : (opts.date || addDays(t, 1)), onchange: sync });
+    var fTime = h('input', { type: 'time', id: id('time'), required: true, value: init ? init.start_time : '',
+      oninput: function () { touched.start = true; } });
+    var fEndDate = h('input', { type: 'date', id: id('enddate'), min: t,
+      value: init && init.end_date && init.end_date !== init.start_date ? init.end_date : '' });
+    var fEndTime = h('input', { type: 'time', id: id('endtime'), required: true, value: init ? (init.end_time || '') : '',
+      oninput: function () { touched.end = true; } });
+    var fOver = opts.toggle
+      ? h('input', { type: 'checkbox', id: id('overnight'), checked: overnight, onchange: function () { overnight = fOver.checked; sync(); } })
+      : null;
+
+    var lDate = h('label', { for: id('date') });
+    var lTime = h('label', { for: id('time'), text: 'Von' });
+    var lEndTime = h('label', { for: id('endtime') });
+    var gEndDate = h('div', { class: 'field' }, h('label', { for: id('enddate'), text: 'Bis (Tag)' }), fEndDate);
+    var rowEnd = h('div', { class: 'two' }, gEndDate, h('div', { class: 'field' }, lEndTime, fEndTime));
+
+    function leg(name, title) {
+      var spans = {};
+      function opt(who, checked) {
+        spans[who] = h('span');
+        return h('label', {},
+          h('input', { type: 'radio', name: id(name), id: id(name + '-' + who), value: who, checked: checked }),
+          spans[who]);
+      }
+      var start = init && init[name === 'hin' ? 'hinweg' : 'rueckweg'];
+      var el = h('div', { class: 'field' },
+        h('span', { class: 'label', text: title }),
+        h('div', { class: 'seg' }, opt('host', start !== 'guest'), opt('guest', start === 'guest')));
+      return { el: el, spans: spans };
+    }
+    var hin = leg('hin', 'Hinweg');
+    var rueck = leg('rueck', 'Rückweg');
+
+    var el = h('div', { class: 'confirm' },
+      h('div', { class: 'two' },
+        h('div', { class: 'field' }, lDate, fDate),
+        h('div', { class: 'field' }, lTime, fTime)),
+      fOver ? h('label', { class: 'check', for: id('overnight') }, fOver, 'Mit Übernachtung bei ' + S.host) : null,
+      rowEnd, hin.el, rueck.el);
+
+    function sync() {
+      lDate.textContent = overnight ? 'Von (Tag)' : 'Am';
+      lEndTime.textContent = overnight ? 'Bis (Uhrzeit)' : 'Bis';
+      gEndDate.hidden = !overnight;
+      rowEnd.style.gridTemplateColumns = overnight ? '' : '1fr';
+      if (!touched.start) fTime.value = kind === 'abholen' ? '10:00' : '18:00';
+      if (!touched.end) fEndTime.value = kind === 'abholen' ? '17:00' : (overnight ? '09:00' : '20:00');
+      if (fDate.value) fEndDate.min = addDays(fDate.value, 1);
+      if (overnight && fDate.value && (!fEndDate.value || fEndDate.value <= fDate.value)) fEndDate.value = addDays(fDate.value, 1);
+      ['host', 'guest'].forEach(function (who) {
+        hin.spans[who].textContent = legChoice(kind, 'hin', who);
+        rueck.spans[who].textContent = legChoice(kind, 'rueck', who);
+      });
+    }
+    function pick(name) {
+      var c = el.querySelector('input[name="' + id(name) + '"]:checked');
+      return c ? c.value : null;
+    }
+    sync();
+
+    return {
+      el: el,
+      set: function (k, o) { kind = k; overnight = !!o; if (fOver) fOver.checked = overnight; sync(); },
+      read: function () {
+        return {
+          overnight: overnight,
+          start_date: fDate.value, start_time: fTime.value,
+          end_date: overnight ? fEndDate.value : fDate.value, end_time: fEndTime.value,
+          hinweg: pick('hin'), rueckweg: pick('rueck')
+        };
+      },
+      problem: function () {
+        var v = this.read();
+        if (!v.start_date || !v.start_time || !v.end_time) return 'Bitte Tag und Uhrzeiten angeben.';
+        if (v.start_date < today()) return 'Der Tag liegt in der Vergangenheit.';
+        if (overnight && (!v.end_date || v.end_date <= v.start_date)) return 'Bei Übernachtung muss das Ende an einem späteren Tag sein.';
+        if (v.end_date + v.end_time <= v.start_date + v.start_time) return 'Das Ende muss nach dem Beginn liegen.';
+        return '';
+      }
+    };
   }
+
+  // ---------- Karte einer Anfrage ----------
+
   var STATUS_LABEL = {
-    offen: 'Offen', angenommen: 'Angenommen', abgelehnt: 'Abgelehnt',
+    offen: 'Offen', angenommen: 'Abgemacht', abgelehnt: 'Abgelehnt',
     zurueckgezogen: 'Zurückgezogen', abgelaufen: 'Nicht beantwortet'
   };
 
-  function handoverText(r) {
-    var mine = r.created_by === S.me;
-    if (r.handover === 'ich_hole') return mine ? 'Du holst ab' : r.created_by + ' holt ab';
-    if (r.handover === 'bitte_bringen') return mine ? S.other + ' bringt das Kind' : 'Du bringst das Kind';
-    return '';
+  function proposalBox(r) {
+    var cur = vals(r), p = propVals(r);
+    var open = r.status === 'offen';
+    var mine = r.proposed_by === S.me;
+    var list = h('ul', {});
+    function line(label, now, was) {
+      add(list, h('li', {}, h('b', { text: label + ': ' }), now, ' ', h('span', { class: 'was', text: '(bisher ' + was + ')' })));
+    }
+    if (p.overnight !== cur.overnight) {
+      line('Art', kindTitle(r.kind, p.overnight), kindTitle(r.kind, cur.overnight));
+    }
+    if (p.start_date !== cur.start_date || p.start_time !== cur.start_time || p.end_date !== cur.end_date || p.end_time !== cur.end_time) {
+      line('Zeit', whenText(p), whenText(cur));
+    }
+    if (p.hinweg !== cur.hinweg) line('Hinweg', legText(r.kind, 'hin', p.hinweg), legText(r.kind, 'hin', cur.hinweg));
+    if (p.rueckweg !== cur.rueckweg) line('Rückweg', legText(r.kind, 'rueck', p.rueckweg), legText(r.kind, 'rueck', cur.rueckweg));
+
+    return h('div', { class: 'prop' },
+      h('h3', { text: (open ? 'Gegenvorschlag von ' : 'Änderungswunsch von ') + (mine ? 'dir' : r.proposed_by) }),
+      list,
+      r.proposal_note ? h('p', { class: 'note' }, h('b', { text: 'Nachricht: ' }), r.proposal_note) : null,
+      h('div', { class: 'by', text: 'Vorgeschlagen am ' + fmtStamp(r.proposed_at) + '. ' +
+        (open ? 'Bis zur Antwort bleibt die Anfrage offen.' : 'Bis zur Antwort gilt der abgemachte Termin.') }));
   }
-  function returnText(r) {
-    var mine = r.created_by === S.me;
-    if (r.return_mode === 'ich_bringe') return mine ? 'Du bringst zurück' : r.created_by + ' bringt zurück';
-    if (r.return_mode === 'bitte_holen') return mine ? S.other + ' holt ab' : 'Du holst ab';
-    return '';
+
+  function historyBox(r) {
+    var list = S.events[r.id] || [];
+    if (!list.length) return null;
+    return h('details', { class: 'hist' },
+      h('summary', { text: 'Verlauf (' + list.length + ')' }),
+      h('ul', {}, list.map(function (e) {
+        return h('li', { text: fmtStamp(e.at) + ': ' + e.summary });
+      })));
   }
 
   function card(r, withActions) {
     var st = statusOf(r);
     var mine = r.created_by === S.me;
-    var facts = h('dl', { class: 'facts' });
-    if (r.handover) add(facts, [h('dt', { text: 'Übergabe' }), h('dd', { text: handoverText(r) })]);
-    if (r.end_date) {
-      var back = (r.end_date !== r.start_date ? fmtDay(r.end_date) + ', ' : '') + fmtTime(r.end_time);
-      add(facts, [h('dt', { text: 'Rückgabe' }), h('dd', { text: back + ', ' + returnText(r) })]);
-    }
-    if (r.kind === 'ins_bett' && !r.overnight) {
-      add(facts, [h('dt', { text: 'Ablauf' }), h('dd', { text: (mine ? 'Du kommst' : r.created_by + ' kommt') + ' zum Ins-Bett-Bringen vorbei' })]);
-    }
+    var live = isLive(r);
+    var pillClass = st, pillText = STATUS_LABEL[st];
+    if (live && r.proposal) { pillClass = 'offen'; pillText = r.status === 'offen' ? 'Gegenvorschlag' : 'Änderungswunsch'; }
 
-    var el = h('article', { class: 'card ' + personClass(r.created_by) + (st === 'offen' || st === 'angenommen' ? '' : ' done') },
+    var facts = h('dl', { class: 'facts' },
+      h('dt', { text: 'Hinweg' }), h('dd', { text: legText(r.kind, 'hin', r.hinweg) }),
+      h('dt', { text: 'Rückweg' }), h('dd', { text: legText(r.kind, 'rueck', r.rueckweg) }));
+
+    var el = h('article', { class: 'card ' + personClass(r.created_by) + (live ? '' : ' done') },
       h('div', { class: 'card-head' },
-        h('span', { class: 'kind', text: (r.kind === 'abholen' ? 'Abholen' : 'Ins Bett bringen') + (r.overnight ? ' mit Übernachtung' : '') }),
-        h('span', { class: 'pill ' + st, text: STATUS_LABEL[st] })),
-      h('div', { class: 'when', text: fmtDay(r.start_date) + ', ' + fmtTime(r.start_time) }),
-      facts.children.length ? facts : null,
+        h('span', { class: 'kind', text: kindTitle(r.kind, r.overnight) }),
+        h('span', { class: 'pill ' + pillClass, text: pillText })),
+      h('div', { class: 'when', text: whenText(vals(r)) }),
+      facts,
       r.note ? h('p', { class: 'note' }, h('b', { text: 'Notiz: ' }), r.note) : null,
       r.response_note ? h('p', { class: 'note' }, h('b', { text: 'Antwort von ' + r.responded_by + ': ' }), r.response_note) : null,
-      h('div', { class: 'by', text:
-        'Angefragt von ' + (mine ? 'dir' : r.created_by) + ' am ' + fmtStamp(r.created_at) +
-        (r.responded_at && r.status !== 'zurueckgezogen'
-          ? '. ' + STATUS_LABEL[r.status] + ' von ' + (r.responded_by === S.me ? 'dir' : r.responded_by) + ' am ' + fmtStamp(r.responded_at) + '.'
-          : '.') })
+      live && r.proposal ? proposalBox(r) : null,
+      h('div', { class: 'by', text: 'Angefragt von ' + (mine ? 'dir' : r.created_by) + ' am ' + fmtStamp(r.created_at) + '.' })
     );
-    if (withActions) add(el, actions(r, st, mine));
+    if (withActions && live) add(el, actions(r, mine));
+    add(el, historyBox(r));
     return el;
   }
 
-  function actions(r, st, mine) {
+  function actions(r, mine) {
     var open = S.act && S.act.id === r.id ? S.act.kind : null;
+    var hasProp = !!r.proposal;
+    var propMine = hasProp && r.proposed_by === S.me;
 
     function start(kind) {
       return function () { S.act = { id: r.id, kind: kind }; S.actNote = ''; renderView(); };
@@ -822,56 +1129,133 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
         }).catch(function (e) { toast(nice(e)); }).then(function () { S.busy = false; });
       };
     }
+    // Rückfrage mit freiwilliger Kurzantwort
+    function ask(yes, label, placeholder, fn, done) {
+      var note = h('input', { type: 'text', id: 'act-note', maxlength: '500', value: S.actNote, placeholder: placeholder,
+        oninput: function (ev) { S.actNote = ev.target.value; } });
+      return h('div', { class: 'confirm' },
+        h('div', { class: 'field' }, h('label', { for: 'act-note', text: 'Kurze Antwort dazu (freiwillig)' }), note),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn ' + (yes ? 'ok' : 'no solid'), type: 'button', onclick: run(fn, done) }, label),
+          h('button', { class: 'btn', type: 'button', onclick: cancel }, 'Abbrechen')));
+    }
 
-    if (!mine && st === 'offen') {
-      if (open === 'angenommen' || open === 'abgelehnt') {
-        var yes = open === 'angenommen';
-        var note = h('input', { type: 'text', id: 'act-note', maxlength: '500', value: S.actNote,
-          placeholder: yes ? 'z. B. Passt' : 'z. B. Da sind wir nicht da',
-          oninput: function (ev) { S.actNote = ev.target.value; } });
-        return h('div', { class: 'confirm' },
-          h('div', { class: 'field' }, h('label', { for: 'act-note', text: 'Kurze Antwort dazu (freiwillig)' }), note),
-          h('div', { class: 'row' },
-            h('button', { class: 'btn ' + (yes ? 'ok' : 'no solid'), type: 'button',
-              onclick: run(function () { return api.respond(r.id, open, S.actNote.trim()); },
-                (yes ? 'Angenommen. ' : 'Abgelehnt. ') + r.created_by + ' wird benachrichtigt.') },
-              yes ? 'Annahme senden' : 'Ablehnung senden'),
-            h('button', { class: 'btn', type: 'button', onclick: cancel }, 'Abbrechen')));
-      }
-      return h('div', { class: 'row' },
+    if (open === 'aendern') return editForm(r, cancel);
+    if (open === 'angenommen') {
+      return ask(true, 'Annahme senden', 'z. B. Passt',
+        function () { return api.respond(r.id, 'angenommen', S.actNote.trim()); },
+        'Angenommen. ' + S.other + ' wird benachrichtigt.');
+    }
+    if (open === 'abgelehnt') {
+      return ask(false, 'Ablehnung senden', 'z. B. Da geht es nicht',
+        function () { return api.respond(r.id, 'abgelehnt', S.actNote.trim()); },
+        'Abgelehnt. ' + S.other + ' wird benachrichtigt.');
+    }
+    if (open === 'vorschlag-ja') {
+      return ask(true, 'Vorschlag annehmen', 'z. B. Passt',
+        function () { return api.answerProposal(r.id, true, S.actNote.trim()); },
+        'Vorschlag angenommen. ' + S.other + ' wird benachrichtigt.');
+    }
+    if (open === 'vorschlag-nein') {
+      return ask(false, 'Vorschlag ablehnen', 'z. B. Geht leider nicht',
+        function () { return api.answerProposal(r.id, false, S.actNote.trim()); },
+        'Vorschlag abgelehnt. ' + S.other + ' wird benachrichtigt.');
+    }
+    if (open === 'zurueck') {
+      return h('div', { class: 'confirm' },
+        h('p', { class: 'hint', text: 'Der Eintrag bleibt im Verlauf sichtbar. ' + S.other + ' wird benachrichtigt.' }),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn no solid', type: 'button',
+            onclick: run(function () { return api.withdraw(r.id); },
+              (r.status === 'angenommen' ? 'Abgesagt. ' : 'Zurückgezogen. ') + S.other + ' wird benachrichtigt.') },
+            r.status === 'angenommen' ? 'Ja, absagen' : 'Ja, zurückziehen'),
+          h('button', { class: 'btn', type: 'button', onclick: cancel }, 'Abbrechen')));
+    }
+
+    var out = [];
+    if (hasProp && !propMine) {
+      out.push(h('div', { class: 'row' },
+        h('button', { class: 'btn ok', type: 'button', onclick: start('vorschlag-ja') }, 'Annehmen'),
+        h('button', { class: 'btn', type: 'button', onclick: start('aendern') }, 'Anders vorschlagen'),
+        h('button', { class: 'btn no', type: 'button', onclick: start('vorschlag-nein') }, 'Ablehnen')));
+    } else if (hasProp && propMine) {
+      out.push(h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button',
+          onclick: run(function () { return api.cancelProposal(r.id); }, 'Vorschlag zurückgezogen.') },
+          'Meinen Vorschlag zurückziehen')));
+    } else if (r.status === 'offen' && !mine) {
+      out.push(h('div', { class: 'row' },
         h('button', { class: 'btn ok', type: 'button', onclick: start('angenommen') }, 'Annehmen'),
-        h('button', { class: 'btn no', type: 'button', onclick: start('abgelehnt') }, 'Ablehnen'));
+        h('button', { class: 'btn', type: 'button', onclick: start('aendern') }, 'Gegenvorschlag'),
+        h('button', { class: 'btn no', type: 'button', onclick: start('abgelehnt') }, 'Ablehnen')));
+    } else if (r.status === 'offen' && mine) {
+      out.push(h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button', onclick: start('aendern') }, 'Ändern')));
+    } else if (r.status === 'angenommen') {
+      out.push(h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button', onclick: start('aendern') }, 'Änderung vorschlagen')));
     }
-
-    if (mine && (st === 'offen' || st === 'angenommen') && lastDay(r) >= today()) {
-      if (open === 'zurueck') {
-        return h('div', { class: 'confirm' },
-          h('p', { class: 'hint', text: 'Die Anfrage bleibt im Verlauf sichtbar. ' + S.other + ' wird benachrichtigt.' }),
-          h('div', { class: 'row' },
-            h('button', { class: 'btn no solid', type: 'button',
-              onclick: run(function () { return api.withdraw(r.id); }, 'Zurückgezogen. ' + S.other + ' wird benachrichtigt.') },
-              'Ja, zurückziehen'),
-            h('button', { class: 'btn', type: 'button', onclick: cancel }, 'Abbrechen')));
-      }
-      return h('div', { class: 'row' },
-        h('button', { class: 'btn quiet', type: 'button', onclick: start('zurueck') }, 'Anfrage zurückziehen'));
+    if (mine) {
+      out.push(h('div', { class: 'row' },
+        h('button', { class: 'btn quiet', type: 'button', onclick: start('zurueck') },
+          r.status === 'angenommen' ? 'Termin absagen' : 'Anfrage zurückziehen')));
     }
-    return null;
+    return out;
   }
 
-  // ----- Anfragen -----
+  // Ändern, Gegenvorschlag, Änderungswunsch: dasselbe Formular
+  function editForm(r, cancel) {
+    var direct = r.status === 'offen' && r.created_by === S.me;
+    var counter = r.status === 'offen' && !direct;
+    var base = (r.proposal && r.proposed_by !== S.me) ? propVals(r) : vals(r);
+    var vf = valueFields('e', { kind: r.kind, overnight: base.overnight, toggle: r.kind === 'ins_bett', init: base });
+    var msg = h('input', { type: 'text', id: 'e-msg', maxlength: '500',
+      placeholder: counter ? 'z. B. 15 Uhr schaffe ich nicht' : 'z. B. Es wird später' });
+    var err = h('p', { class: 'err', hidden: true, role: 'alert' });
+    var btn = h('button', { class: 'btn primary', type: 'submit' },
+      direct ? 'Änderung speichern' : (counter ? 'Gegenvorschlag senden' : 'Änderung vorschlagen'));
+
+    return h('form', { class: 'confirm edit', onsubmit: function (ev) {
+      ev.preventDefault();
+      err.hidden = true;
+      var problem = vf.problem();
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+      btn.disabled = true;
+      api.propose(r.id, vf.read(), msg.value.trim()).then(function (res) {
+        S.act = null;
+        toast((res === 'geaendert' ? 'Geändert. ' : 'Vorschlag gesendet. ') + S.other + ' wird benachrichtigt.');
+        return refresh(true);
+      }).catch(function (e) {
+        err.textContent = nice(e);
+        err.hidden = false;
+        btn.disabled = false;
+      });
+    } },
+      h('p', { class: 'hint', text: direct
+        ? 'Die Anfrage ist noch offen, die Änderung gilt sofort.'
+        : (counter
+            ? 'Nimmt ' + S.other + ' deinen Gegenvorschlag an, ist der Termin abgemacht.'
+            : 'Der Termin ändert sich erst, wenn ' + S.other + ' zustimmt.') }),
+      vf.el,
+      h('div', { class: 'field' }, h('label', { for: 'e-msg', text: 'Nachricht dazu (freiwillig)' }), msg),
+      err,
+      h('div', { class: 'row' }, btn, h('button', { class: 'btn', type: 'button', onclick: cancel }, 'Abbrechen')));
+  }
+
+  // ---------- Anfragen ----------
 
   function byStart(a, b) { return (a.start_date + a.start_time).localeCompare(b.start_date + b.start_time); }
 
   function renderList() {
-    var t = today();
-    var mineTodo = needMine().sort(byStart);
-    var waiting = S.rows.filter(function (r) { return r.status === 'offen' && r.created_by === S.me && r.start_date >= t; }).sort(byStart);
-    var planned = S.rows.filter(function (r) { return r.status === 'angenommen' && lastDay(r) >= t; }).sort(byStart);
-    var shown = {};
-    mineTodo.concat(waiting, planned).forEach(function (r) { shown[r.id] = true; });
-    var history = S.rows.filter(function (r) { return !shown[r.id]; })
-      .sort(function (a, b) { return byStart(b, a); });
+    var mineTodo = [], waiting = [], planned = [], history = [];
+    S.rows.slice().sort(byStart).forEach(function (r) {
+      var w = waitsFor(r);
+      if (w === 'me') mineTodo.push(r);
+      else if (w === 'other') waiting.push(r);
+      else if (isLive(r)) planned.push(r);
+      else history.push(r);
+    });
+    history.reverse();
 
     function group(title, list) {
       if (!list.length) return null;
@@ -881,8 +1265,8 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 
     var lead = mineTodo.length
       ? h('div', { class: 'lead todo', text: mineTodo.length === 1
-          ? '1 Anfrage wartet auf deine Antwort'
-          : mineTodo.length + ' Anfragen warten auf deine Antwort' })
+          ? '1 Sache wartet auf deine Antwort'
+          : mineTodo.length + ' Sachen warten auf deine Antwort' })
       : h('div', { class: 'lead', text: 'Nichts offen. Für dich gibt es gerade nichts zu beantworten.' });
 
     setMain(
@@ -896,13 +1280,13 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
       !mineTodo.length && !waiting.length && !planned.length
         ? h('a', { class: 'btn primary', href: '#neu' }, 'Neue Anfrage stellen') : null,
       history.length
-        ? h('details', { class: 'group' }, h('summary', { text: 'Verlauf (' + history.length + ')' }),
+        ? h('details', { class: 'group' }, h('summary', { text: 'Vergangenes und Erledigtes (' + history.length + ')' }),
             h('div', { class: 'group' }, history.map(function (r) { return card(r, false); })))
         : null
     );
   }
 
-  // ----- Kalender -----
+  // ---------- Kalender ----------
 
   function activeOn(day) {
     return S.rows.filter(function (r) {
@@ -937,7 +1321,7 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
         var cls = 'day' + (d.getMonth() !== m ? ' out' : '') + (day === t ? ' today' : '') + (day === S.selDay ? ' sel' : '');
         var label = fmtDay(day) + (list.length ? ', ' + list.length + (list.length === 1 ? ' Eintrag' : ' Einträge') : '');
         add(grid, h('button', { class: cls, type: 'button', 'aria-label': label, 'aria-pressed': day === S.selDay ? 'true' : 'false',
-          onclick: function () { S.selDay = day; renderCalendar(); } },
+          onclick: function () { S.selDay = day; S.act = null; renderCalendar(); } },
           String(d.getDate()),
           h('span', { class: 'dots' }, list.slice(0, 3).map(function (r) {
             return h('span', { class: 'dot ' + personClass(r.created_by) + (r.status === 'angenommen' ? ' fix' : '') });
@@ -974,94 +1358,48 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     );
   }
 
-  // ----- Neue Anfrage -----
+  // ---------- Neue Anfrage ----------
 
   function renderNew() {
-    var t = today();
-    var startDate = S.prefillDate || addDays(t, 1);
+    var hv = S.iAmHost, H = S.host, G = S.guest;
+    var MODES = [
+      { key: 'nacht', kind: 'ins_bett', overnight: true,
+        title: hv ? G + ' übernachtet bei mir' : 'Ich übernachte bei ' + H,
+        sub: 'Kommen, ins Bett bringen, über Nacht bleiben' },
+      { key: 'besuch', kind: 'ins_bett', overnight: false,
+        title: hv ? G + ' kommt zu Besuch' : 'Ich komme zu Besuch',
+        sub: 'Ohne Übernachtung, z. B. zum Ins-Bett-Bringen' },
+      { key: 'kind', kind: 'abholen', overnight: false,
+        title: hv ? 'Der Kleine geht zu ' + G : 'Der Kleine kommt zu mir',
+        sub: 'Für ein paar Stunden, abends wieder zurück' }
+    ];
+    var mode = MODES[0];
+    var vf = valueFields('f', { kind: mode.kind, overnight: mode.overnight, date: S.prefillDate || null });
     S.prefillDate = null;
-    var timeTouched = false, endTouched = false;
 
-    function radio(name, id, value, label, checked) {
-      return h('label', {},
-        h('input', { type: 'radio', name: name, id: id, value: value, checked: checked, onchange: sync }),
-        h('span', { text: label }));
-    }
+    var buttons = MODES.map(function (m) {
+      var b = h('button', { class: 'choice', type: 'button', id: 'f-mode-' + m.key, 'aria-pressed': m === mode ? 'true' : 'false',
+        onclick: function () {
+          mode = m;
+          buttons.forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+          vf.set(m.kind, m.overnight);
+        } },
+        h('b', { text: m.title }), h('span', { text: m.sub }));
+      return b;
+    });
 
-    var fDate = h('input', { type: 'date', id: 'f-date', min: t, value: startDate, required: true, onchange: sync });
-    var fTime = h('input', { type: 'time', id: 'f-time', value: '15:00', required: true,
-      oninput: function () { timeTouched = true; } });
-    var fOver = h('input', { type: 'checkbox', id: 'f-overnight', onchange: sync });
-    var fEndDate = h('input', { type: 'date', id: 'f-enddate', min: t, onchange: function () { endTouched = true; } });
-    var fEndTime = h('input', { type: 'time', id: 'f-endtime', value: '18:00',
-      oninput: function () { endTouched = true; } });
-    var fNote = h('textarea', { id: 'f-note', maxlength: '500', placeholder: 'z. B. Sporttasche bitte mitgeben' });
+    var fNote = h('textarea', { id: 'f-note', maxlength: '500', placeholder: 'z. B. Schlafsack bringe ich mit' });
     var err = h('p', { class: 'err', hidden: true, role: 'alert' });
     var btn = h('button', { class: 'btn primary', type: 'submit' }, 'Anfrage senden');
-
-    var gHandover = h('div', { class: 'field' },
-      h('span', { class: 'label', text: 'Übergabe: Wer holt das Kind?' }),
-      h('div', { class: 'seg' },
-        radio('handover', 'f-handover-ich', 'ich_hole', 'Ich hole ab', true),
-        radio('handover', 'f-handover-bitte', 'bitte_bringen', S.other + ' bringt', false)));
-    var gEndDate = h('div', { class: 'field' }, h('label', { for: 'f-enddate', text: 'Rückgabe am' }), fEndDate);
-    var gEndRow = h('div', { class: 'two' }, gEndDate,
-      h('div', { class: 'field' }, h('label', { for: 'f-endtime', text: 'Rückgabe um' }), fEndTime));
-    var gReturn = h('div', { class: 'field' },
-      h('span', { class: 'label', text: 'Rückgabe: Wer bringt das Kind zurück?' }),
-      h('div', { class: 'seg' },
-        radio('return', 'f-return-ich', 'ich_bringe', 'Ich bringe zurück', true),
-        radio('return', 'f-return-bitte', 'bitte_holen', S.other + ' holt ab', false)));
-    var gVisit = h('p', { class: 'hint', text: 'Du kommst zum Ins-Bett-Bringen vorbei. Eine Übergabe gibt es dabei nicht.' });
-
-    function val(name) {
-      var el = form.querySelector('input[name="' + name + '"]:checked');
-      return el ? el.value : null;
-    }
-
-    function sync() {
-      var kind = val('kind');
-      var over = fOver.checked;
-      var withHandover = kind === 'abholen' || over;
-      gHandover.hidden = !withHandover;
-      gEndRow.hidden = !withHandover;
-      gReturn.hidden = !withHandover;
-      gEndDate.hidden = !over;
-      gEndRow.style.gridTemplateColumns = over ? '' : '1fr';
-      gVisit.hidden = withHandover;
-      if (!timeTouched) fTime.value = kind === 'abholen' ? '15:00' : '19:00';
-      if (!endTouched) fEndTime.value = over ? '09:00' : '18:00';
-      if (over && fDate.value && (!fEndDate.value || fEndDate.value <= fDate.value)) fEndDate.value = addDays(fDate.value, 1);
-      if (fDate.value) fEndDate.min = addDays(fDate.value, 1);
-    }
 
     var form = h('form', { class: 'panel', onsubmit: function (ev) {
       ev.preventDefault();
       err.hidden = true;
-      var kind = val('kind');
-      var over = fOver.checked;
-      var withHandover = kind === 'abholen' || over;
-      var row = {
-        kind: kind,
-        start_date: fDate.value,
-        start_time: fTime.value,
-        overnight: over,
-        note: fNote.value.trim()
-      };
-      var problem = '';
-      if (!row.start_date || !row.start_time) problem = 'Bitte Datum und Uhrzeit angeben.';
-      else if (row.start_date < today()) problem = 'Das Datum liegt in der Vergangenheit.';
-      if (!problem && withHandover) {
-        row.handover = val('handover');
-        row.return_mode = val('return');
-        row.end_date = over ? fEndDate.value : row.start_date;
-        row.end_time = fEndTime.value;
-        if (!row.end_date || !row.end_time) problem = 'Bitte die Rückgabe vollständig angeben.';
-        else if (over && row.end_date <= row.start_date) problem = 'Bei Übernachtung muss die Rückgabe an einem späteren Tag sein.';
-        else if (row.end_date + row.end_time <= row.start_date + row.start_time) problem = 'Die Rückgabe muss nach dem Beginn liegen.';
-      }
+      var problem = vf.problem();
       if (problem) { err.textContent = problem; err.hidden = false; return; }
-
+      var row = vf.read();
+      row.kind = mode.kind;
+      row.note = fNote.value.trim();
       btn.disabled = true;
       api.create(row).then(function () {
         toast('Anfrage gesendet. ' + S.other + ' wird benachrichtigt.');
@@ -1076,24 +1414,17 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
       h('h2', { text: 'Neue Anfrage an ' + S.other }),
       h('div', { class: 'field' },
         h('span', { class: 'label', text: 'Worum geht es?' }),
-        h('div', { class: 'seg' },
-          radio('kind', 'f-kind-abholen', 'abholen', 'Abholen', true),
-          radio('kind', 'f-kind-bett', 'ins_bett', 'Ins Bett bringen', false))),
-      h('div', { class: 'two' },
-        h('div', { class: 'field' }, h('label', { for: 'f-date', text: 'Datum' }), fDate),
-        h('div', { class: 'field' }, h('label', { for: 'f-time', text: 'Uhrzeit' }), fTime)),
-      h('label', { class: 'check', for: 'f-overnight' }, fOver, 'Mit Übernachtung'),
-      gVisit, gHandover, gEndRow, gReturn,
+        h('div', { class: 'choices' }, buttons)),
+      vf.el,
       h('div', { class: 'field' }, h('label', { for: 'f-note', text: 'Notiz (freiwillig)' }), fNote),
       err, btn,
-      h('p', { class: 'hint', text: 'Ihr bekommt beide eine Nachricht. ' + S.other + ' nimmt an oder lehnt ab.' })
+      h('p', { class: 'hint', text: 'Ihr bekommt beide eine Nachricht. ' + S.other + ' kann annehmen, ablehnen oder einen Gegenvorschlag machen.' })
     );
 
     setMain(demoBar(), form);
-    sync();
   }
 
-  // ----- Mehr: Telegram, Passwort, Abmelden -----
+  // ---------- Mehr: Einrichtung, Telegram, Passwort, Abmelden ----------
 
   function renderMore() {
     setMain(demoBar(), S.admin ? adminPanel() : null, telegramPanel(), DEMO ? null : passwordPanel(),
@@ -1126,7 +1457,7 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     if (S.telegram) {
       return h('section', { class: 'panel' },
         h('div', { class: 'card-head' }, h('h2', { text: 'Telegram' }), h('span', { class: 'pill angenommen', text: 'Verbunden' })),
-        h('p', { class: 'muted small', text: 'Du bekommst jede Anfrage und jede Antwort als Nachricht vom Bot.' }),
+        h('p', { class: 'muted small', text: 'Du bekommst jede Anfrage, Antwort und Änderung als Nachricht vom Bot.' }),
         msg,
         h('div', { class: 'row' },
           h('button', { class: 'btn', type: 'button', onclick: go(function () {
@@ -1158,7 +1489,7 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 
     return h('section', { class: 'panel' },
       h('div', { class: 'card-head' }, h('h2', { text: 'Telegram' }), h('span', { class: 'pill offen', text: 'Nicht verbunden' })),
-      h('p', { class: 'muted small', text: 'Verbinde Telegram, damit du bei jeder Anfrage und jeder Antwort sofort eine Nachricht bekommst.' }),
+      h('p', { class: 'muted small', text: 'Verbinde Telegram, damit du bei jeder Anfrage, Antwort und Änderung sofort eine Nachricht bekommst.' }),
       steps || h('button', { class: 'btn primary', type: 'button', onclick: go(function () {
         return api.tgStart().then(function (r) { S.tg = { code: r.code, bot: r.bot }; });
       }) }, 'Telegram verbinden'),

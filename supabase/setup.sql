@@ -41,7 +41,10 @@ insert into public.app_secrets (key, value) values
   ('mail_from', '')
 on conflict (key) do nothing;
 
--- Die Anfragen
+-- Die Anfragen.
+-- kind: 'ins_bett' = Besuch dort, wo das Kind wohnt, auf Wunsch mit Übernachtung
+--       'abholen'  = das Kind ist für eine bestimmte Zeit beim anderen Elternteil
+-- hinweg / rueckweg: wer fährt, 'host' (dort wohnt das Kind) oder 'guest'
 create table if not exists public.requests (
   id            uuid primary key default gen_random_uuid(),
   created_at    timestamptz not null default now(),
@@ -50,10 +53,8 @@ create table if not exists public.requests (
   start_date    date not null,
   start_time    time not null,
   overnight     boolean not null default false,
-  handover      text check (handover in ('ich_hole', 'bitte_bringen')),
   end_date      date,
   end_time      time,
-  return_mode   text check (return_mode in ('ich_bringe', 'bitte_holen')),
   note          text not null default '' check (char_length(note) <= 500),
   status        text not null default 'offen'
                 check (status in ('offen', 'angenommen', 'abgelehnt', 'zurueckgezogen')),
@@ -62,7 +63,61 @@ create table if not exists public.requests (
   response_note text not null default '' check (char_length(response_note) <= 500)
 );
 
+-- Spalten, die seit der ersten Version dazugekommen sind
+alter table public.requests add column if not exists hinweg        text;
+alter table public.requests add column if not exists rueckweg      text;
+alter table public.requests add column if not exists proposal      jsonb;
+alter table public.requests add column if not exists proposed_by   text;
+alter table public.requests add column if not exists proposed_at   timestamptz;
+alter table public.requests add column if not exists proposal_note text not null default '';
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'requests_hinweg_check') then
+    alter table public.requests add constraint requests_hinweg_check
+      check (hinweg in ('host', 'guest'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'requests_rueckweg_check') then
+    alter table public.requests add constraint requests_rueckweg_check
+      check (rueckweg in ('host', 'guest'));
+  end if;
+end $$;
+
 create index if not exists requests_start_idx on public.requests (start_date, start_time);
+
+-- Verlauf: jede Anfrage, Antwort und Änderung wird hier festgehalten
+create table if not exists public.request_events (
+  id         bigint generated always as identity primary key,
+  request_id uuid not null references public.requests (id) on delete cascade,
+  at         timestamptz not null default now(),
+  actor      text not null,
+  summary    text not null,
+  details    text not null default ''
+);
+create index if not exists request_events_idx on public.request_events (request_id, at);
+
+-- Übernahme aus der ersten Version (läuft nur, wenn es die alten Spalten noch gibt)
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'requests' and column_name = 'handover') then
+    insert into public.request_events (request_id, at, actor, summary, details)
+    select r.id, r.created_at, r.created_by, 'Anfrage von ' || r.created_by, public.request_text(r)
+      from public.requests r
+     where not exists (select 1 from public.request_events e where e.request_id = r.id);
+
+    insert into public.request_events (request_id, at, actor, summary)
+    select r.id, r.responded_at, r.responded_by,
+           r.responded_by || ' hat die Anfrage von ' || r.created_by || ' '
+             || case r.status when 'abgelehnt' then 'abgelehnt' else 'angenommen' end
+      from public.requests r
+     where r.responded_at is not null
+       and (select count(*) from public.request_events e where e.request_id = r.id) = 1;
+
+    -- Übernachtet wird nur dort, wo das Kind wohnt
+    update public.requests set kind = 'ins_bett' where kind = 'abholen' and overnight;
+  end if;
+end $$;
 
 -- ------------------------------------------------------------
 -- Zugriffsschutz
@@ -71,9 +126,11 @@ create index if not exists requests_start_idx on public.requests (start_date, st
 alter table public.members     enable row level security;
 alter table public.app_secrets enable row level security;
 alter table public.requests    enable row level security;
+alter table public.request_events enable row level security;
 
-revoke all on public.members, public.app_secrets, public.requests from anon, authenticated;
+revoke all on public.members, public.app_secrets, public.requests, public.request_events from anon, authenticated;
 grant select, insert on public.requests to authenticated;
+grant select on public.request_events to authenticated;
 
 -- Wer ist gerade angemeldet? Gibt den Namen zurück oder nichts.
 create or replace function public.current_member_name()
@@ -94,6 +151,11 @@ drop policy if exists "Mitglieder anfragen" on public.requests;
 create policy "Mitglieder anfragen" on public.requests
   for insert to authenticated
   with check (public.current_member_name() is not null);
+
+drop policy if exists "Mitglieder lesen Verlauf" on public.request_events;
+create policy "Mitglieder lesen Verlauf" on public.request_events
+  for select to authenticated
+  using (public.current_member_name() is not null);
 
 -- Registrieren darf sich nur, wer in "members" steht.
 create or replace function public.only_members_may_register()
@@ -121,7 +183,228 @@ end $$;
 -- So bleibt jede Anfrage mit ihrer Antwort nachvollziehbar.
 
 -- ------------------------------------------------------------
--- Anfrage prüfen, bevor sie gespeichert wird
+-- Wer ist wer
+-- Das Kind wohnt bei der Person mit is_admin ("host").
+-- Die andere Person ("guest") kommt zu Besuch oder nimmt das Kind zu sich.
+-- hinweg / rueckweg sagen, wer von beiden fährt: 'host' oder 'guest'.
+-- ------------------------------------------------------------
+
+create or replace function public.host_name()
+returns text
+language sql stable security definer set search_path = public
+as $$
+  select name from public.members where is_admin order by name limit 1
+$$;
+
+create or replace function public.visitor_name()
+returns text
+language sql stable security definer set search_path = public
+as $$
+  select name from public.members where not is_admin order by name limit 1
+$$;
+
+-- ------------------------------------------------------------
+-- Angaben prüfen
+-- ------------------------------------------------------------
+
+create or replace function public.check_request_values(
+  p_kind text, p_overnight boolean,
+  p_sd date, p_st time, p_ed date, p_et time,
+  p_hin text, p_rueck text)
+returns void
+language plpgsql immutable set search_path = public
+as $$
+begin
+  if p_kind is null or p_kind not in ('abholen', 'ins_bett') then
+    raise exception 'Unbekannte Art der Anfrage';
+  end if;
+  if p_sd is null or p_st is null or p_ed is null or p_et is null then
+    raise exception 'Bitte Beginn und Ende vollständig angeben';
+  end if;
+  if p_hin is null or p_hin not in ('host', 'guest')
+     or p_rueck is null or p_rueck not in ('host', 'guest') then
+    raise exception 'Bitte Hinweg und Rückweg angeben';
+  end if;
+  if p_kind = 'abholen' and p_overnight then
+    raise exception 'Übernachtet wird nur dort, wo das Kind wohnt';
+  end if;
+  if p_overnight and p_ed <= p_sd then
+    raise exception 'Bei Übernachtung muss das Ende an einem späteren Tag sein';
+  end if;
+  if not p_overnight and p_ed <> p_sd then
+    raise exception 'Ohne Übernachtung liegen Beginn und Ende am selben Tag';
+  end if;
+  if (p_ed + p_et) <= (p_sd + p_st) then
+    raise exception 'Das Ende muss nach dem Beginn liegen';
+  end if;
+end $$;
+
+-- ------------------------------------------------------------
+-- Texte für Telegram und den Verlauf
+-- ------------------------------------------------------------
+
+create or replace function public.fmt_day(d date)
+returns text
+language sql immutable set search_path = public
+as $$
+  select (array['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'])[extract(isodow from d)::int]
+         || ', ' || to_char(d, 'DD.MM.YYYY')
+$$;
+
+create or replace function public.values_text(
+  p_kind text, p_overnight boolean,
+  p_sd date, p_st time, p_ed date, p_et time,
+  p_hin text, p_rueck text)
+returns text
+language plpgsql stable security definer set search_path = public
+as $$
+declare
+  host text := coalesce(public.host_name(), 'Elternteil 1');
+  vis  text := coalesce(public.visitor_name(), 'Elternteil 2');
+  t    text;
+begin
+  t := case
+         when p_kind = 'abholen' then 'Der Kleine bei ' || vis
+         when p_overnight then vis || ' übernachtet bei ' || host
+         else vis || ' zu Besuch bei ' || host
+       end || E'\n';
+
+  if p_ed is null or p_et is null then
+    t := t || public.fmt_day(p_sd) || ', ' || to_char(p_st, 'HH24:MI') || ' Uhr';
+  elsif p_ed = p_sd then
+    t := t || public.fmt_day(p_sd) || ', ' || to_char(p_st, 'HH24:MI')
+           || ' bis ' || to_char(p_et, 'HH24:MI') || ' Uhr';
+  else
+    t := t || public.fmt_day(p_sd) || ', ' || to_char(p_st, 'HH24:MI') || ' Uhr'
+           || ' bis ' || public.fmt_day(p_ed) || ', ' || to_char(p_et, 'HH24:MI') || ' Uhr';
+  end if;
+
+  if p_kind = 'abholen' then
+    t := t || E'\nHinweg: ' || case p_hin
+           when 'host'  then host || ' bringt den Kleinen'
+           when 'guest' then vis || ' holt den Kleinen ab'
+           else 'nicht angegeben' end;
+    t := t || E'\nRückweg: ' || case p_rueck
+           when 'host'  then host || ' holt den Kleinen ab'
+           when 'guest' then vis || ' bringt den Kleinen zurück'
+           else 'nicht angegeben' end;
+  else
+    t := t || E'\nHinweg: ' || case p_hin
+           when 'host'  then host || ' holt ' || vis || ' ab'
+           when 'guest' then vis || ' kommt selbst'
+           else 'nicht angegeben' end;
+    t := t || E'\nRückweg: ' || case p_rueck
+           when 'host'  then host || ' fährt ' || vis || ' zurück'
+           when 'guest' then vis || ' fährt selbst zurück'
+           else 'nicht angegeben' end;
+  end if;
+
+  return t;
+end $$;
+
+create or replace function public.request_text(r public.requests)
+returns text
+language plpgsql stable security definer set search_path = public
+as $$
+declare
+  t text;
+begin
+  t := public.values_text(r.kind, r.overnight, r.start_date, r.start_time,
+                          r.end_date, r.end_time, r.hinweg, r.rueckweg);
+  if r.note <> '' then
+    t := t || E'\nNotiz: ' || r.note;
+  end if;
+  return t;
+end $$;
+
+create or replace function public.proposal_text(r public.requests)
+returns text
+language sql stable security definer set search_path = public
+as $$
+  select public.values_text(
+    r.kind,
+    (r.proposal ->> 'overnight')::boolean,
+    (r.proposal ->> 'start_date')::date,
+    (r.proposal ->> 'start_time')::time,
+    (r.proposal ->> 'end_date')::date,
+    (r.proposal ->> 'end_time')::time,
+    r.proposal ->> 'hinweg',
+    r.proposal ->> 'rueckweg')
+$$;
+
+-- ------------------------------------------------------------
+-- Benachrichtigung an beide: Telegram, auf Wunsch auch E-Mail
+-- ------------------------------------------------------------
+
+create or replace function public.send_note(p_head text, p_body text)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_token  text;
+  v_url    text;
+  v_resend text;
+  v_from   text;
+  v_msg    text;
+  m        record;
+begin
+  -- Eine fehlgeschlagene Benachrichtigung darf das Speichern nie verhindern
+  begin
+    select value into v_token  from public.app_secrets where key = 'telegram_bot_token';
+    select value into v_url    from public.app_secrets where key = 'app_url';
+    select value into v_resend from public.app_secrets where key = 'resend_api_key';
+    select value into v_from   from public.app_secrets where key = 'mail_from';
+
+    v_msg := p_head || E'\n\n' || p_body;
+    if coalesce(v_url, '') <> '' then
+      v_msg := v_msg || E'\n\n' || v_url;
+    end if;
+
+    if coalesce(v_token, '') <> '' then
+      for m in select telegram_chat_id from public.members where telegram_chat_id is not null loop
+        perform net.http_post(
+          url     := 'https://api.telegram.org/bot' || v_token || '/sendMessage',
+          body    := jsonb_build_object('chat_id', m.telegram_chat_id, 'text', v_msg),
+          headers := '{"Content-Type": "application/json"}'::jsonb,
+          timeout_milliseconds := 5000
+        );
+      end loop;
+    end if;
+
+    if coalesce(v_resend, '') <> '' and coalesce(v_from, '') <> '' then
+      for m in select email from public.members loop
+        perform net.http_post(
+          url     := 'https://api.resend.com/emails',
+          body    := jsonb_build_object(
+                       'from', v_from,
+                       'to', jsonb_build_array(m.email),
+                       'subject', 'Kind-Orga: ' || p_head,
+                       'text', v_msg),
+          headers := jsonb_build_object(
+                       'Content-Type', 'application/json',
+                       'Authorization', 'Bearer ' || v_resend),
+          timeout_milliseconds := 5000
+        );
+      end loop;
+    end if;
+  exception when others then
+    raise warning 'Benachrichtigung fehlgeschlagen: %', sqlerrm;
+  end;
+end $$;
+
+-- Im Verlauf festhalten und beide benachrichtigen
+create or replace function public.log_and_notify(p_id uuid, p_actor text, p_head text, p_body text)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  insert into public.request_events (request_id, actor, summary, details)
+  values (p_id, p_actor, p_head, p_body);
+  perform public.send_note(p_head, p_body);
+end $$;
+
+-- ------------------------------------------------------------
+-- Neue Anfrage
 -- ------------------------------------------------------------
 
 create or replace function public.requests_before_insert()
@@ -143,37 +426,21 @@ begin
   new.responded_by  := null;
   new.responded_at  := null;
   new.response_note := '';
+  new.proposal      := null;
+  new.proposed_by   := null;
+  new.proposed_at   := null;
+  new.proposal_note := '';
   new.note          := btrim(coalesce(new.note, ''));
   new.overnight     := coalesce(new.overnight, false);
+  if not new.overnight then
+    new.end_date := new.start_date;
+  end if;
 
   if new.start_date < today then
     raise exception 'Das Datum liegt in der Vergangenheit';
   end if;
-
-  if new.kind = 'ins_bett' and not new.overnight then
-    -- Nur vorbeikommen: keine Übergabe, keine Rückgabe
-    new.handover    := null;
-    new.return_mode := null;
-    new.end_date    := null;
-    new.end_time    := null;
-  else
-    if new.handover is null or new.return_mode is null or new.end_time is null then
-      raise exception 'Bitte Übergabe und Rückgabe vollständig angeben';
-    end if;
-    if not new.overnight then
-      new.end_date := new.start_date;
-    end if;
-    if new.end_date is null then
-      raise exception 'Bitte das Datum der Rückgabe angeben';
-    end if;
-    if new.overnight and new.end_date <= new.start_date then
-      raise exception 'Bei Übernachtung muss die Rückgabe an einem späteren Tag sein';
-    end if;
-    if (new.end_date + new.end_time) <= (new.start_date + new.start_time) then
-      raise exception 'Die Rückgabe muss nach dem Beginn liegen';
-    end if;
-  end if;
-
+  perform public.check_request_values(new.kind, new.overnight, new.start_date, new.start_time,
+                                      new.end_date, new.end_time, new.hinweg, new.rueckweg);
   return new;
 end $$;
 
@@ -182,8 +449,25 @@ create trigger requests_before_insert
   before insert on public.requests
   for each row execute function public.requests_before_insert();
 
+create or replace function public.notify_request()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.log_and_notify(new.id, new.created_by,
+      'Neue Anfrage von ' || new.created_by, public.request_text(new));
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists requests_notify on public.requests;
+create trigger requests_notify
+  after insert on public.requests
+  for each row execute function public.notify_request();
+
 -- ------------------------------------------------------------
--- Antworten und Zurückziehen
+-- Annehmen, Ablehnen, Zurückziehen
 -- ------------------------------------------------------------
 
 create or replace function public.respond_request(p_id uuid, p_decision text, p_note text default '')
@@ -191,8 +475,9 @@ returns void
 language plpgsql security definer set search_path = public
 as $$
 declare
-  me text := public.current_member_name();
-  r  public.requests;
+  me   text := public.current_member_name();
+  r    public.requests;
+  v_note text := left(btrim(coalesce(p_note, '')), 500);
 begin
   if me is null then
     raise exception 'Kein Zugriff';
@@ -216,8 +501,17 @@ begin
      set status        = p_decision,
          responded_by  = me,
          responded_at  = now(),
-         response_note = left(btrim(coalesce(p_note, '')), 500)
-   where id = p_id;
+         response_note = v_note,
+         proposal      = null,
+         proposed_by   = null,
+         proposed_at   = null,
+         proposal_note = ''
+   where id = p_id
+   returning * into r;
+
+  perform public.log_and_notify(r.id, me,
+    me || ' hat die Anfrage von ' || r.created_by || ' ' || p_decision,
+    public.request_text(r) || case when v_note <> '' then E'\nAntwort: ' || v_note else '' end);
 end $$;
 
 create or replace function public.withdraw_request(p_id uuid)
@@ -225,8 +519,9 @@ returns void
 language plpgsql security definer set search_path = public
 as $$
 declare
-  me text := public.current_member_name();
-  r  public.requests;
+  me  text := public.current_member_name();
+  r   public.requests;
+  was text;
 begin
   if me is null then
     raise exception 'Kein Zugriff';
@@ -242,154 +537,213 @@ begin
   if r.status not in ('offen', 'angenommen') then
     raise exception 'Diese Anfrage ist schon abgeschlossen';
   end if;
+  was := r.status;
 
-  update public.requests set status = 'zurueckgezogen' where id = p_id;
+  update public.requests
+     set status = 'zurueckgezogen',
+         proposal = null, proposed_by = null, proposed_at = null, proposal_note = ''
+   where id = p_id
+   returning * into r;
+
+  perform public.log_and_notify(r.id, me,
+    case when was = 'angenommen'
+         then me || ' hat den abgemachten Termin abgesagt'
+         else me || ' hat die Anfrage zurückgezogen' end,
+    public.request_text(r));
 end $$;
 
 -- ------------------------------------------------------------
--- Texte für die Benachrichtigungen
+-- Ändern, Gegenvorschlag, Änderungswunsch
+--   eigene offene Anfrage      -> wird sofort geändert
+--   offene Anfrage der anderen -> Gegenvorschlag
+--   abgemachter Termin         -> Änderungswunsch
+-- Rückgabe: 'geaendert' oder 'vorgeschlagen'
 -- ------------------------------------------------------------
 
-create or replace function public.fmt_day(d date)
+create or replace function public.propose_change(
+  p_id uuid, p_overnight boolean,
+  p_start_date date, p_start_time time, p_end_date date, p_end_time time,
+  p_hinweg text, p_rueckweg text, p_note text default '')
 returns text
-language sql immutable
-as $$
-  select (array['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'])[extract(isodow from d)::int]
-         || ', ' || to_char(d, 'DD.MM.YYYY')
-$$;
-
-create or replace function public.request_text(r public.requests)
-returns text
-language plpgsql stable security definer set search_path = public
-as $$
-declare
-  other text;
-  t     text;
-begin
-  select name into other from public.members
-   where name <> r.created_by order by name limit 1;
-  other := coalesce(other, 'die andere Person');
-
-  t := case r.kind when 'abholen' then 'Abholen' else 'Ins Bett bringen' end
-       || ': ' || public.fmt_day(r.start_date)
-       || ', ' || to_char(r.start_time, 'HH24:MI') || ' Uhr';
-
-  if r.overnight then
-    t := t || E'\nMit Übernachtung';
-  end if;
-
-  if r.handover is not null then
-    t := t || E'\nÜbergabe: '
-           || case r.handover
-                when 'ich_hole' then r.created_by || ' holt ab'
-                else other || ' bringt das Kind'
-              end;
-  end if;
-
-  if r.end_date is not null then
-    t := t || E'\nRückgabe: ' || public.fmt_day(r.end_date)
-           || ', ' || to_char(r.end_time, 'HH24:MI') || ' Uhr'
-           || case r.return_mode
-                when 'ich_bringe'  then ', ' || r.created_by || ' bringt zurück'
-                when 'bitte_holen' then ', ' || other || ' holt ab'
-                else ''
-              end;
-  end if;
-
-  if r.note <> '' then
-    t := t || E'\nNotiz: ' || r.note;
-  end if;
-
-  return t;
-end $$;
-
--- ------------------------------------------------------------
--- Benachrichtigung an beide: Telegram, auf Wunsch auch E-Mail
--- ------------------------------------------------------------
-
-create or replace function public.notify_request()
-returns trigger
 language plpgsql security definer set search_path = public
 as $$
 declare
-  v_token  text;
-  v_url    text;
-  v_resend text;
-  v_from   text;
-  v_head   text;
-  v_msg    text;
-  m        record;
+  me      text := public.current_member_name();
+  today   date := (now() at time zone 'Europe/Berlin')::date;
+  r       public.requests;
+  old_txt text;
+  over    boolean := coalesce(p_overnight, false);
+  ed      date := p_end_date;
+  v_note    text := left(btrim(coalesce(p_note, '')), 500);
+  v_note_ln text;
 begin
-  if tg_op = 'UPDATE' and new.status = old.status then
-    return new;
+  if me is null then
+    raise exception 'Kein Zugriff';
   end if;
 
-  if tg_op = 'INSERT' then
-    v_head := 'Neue Anfrage von ' || new.created_by;
-  elsif new.status = 'angenommen' then
-    v_head := new.responded_by || ' hat die Anfrage von ' || new.created_by || ' angenommen';
-  elsif new.status = 'abgelehnt' then
-    v_head := new.responded_by || ' hat die Anfrage von ' || new.created_by || ' abgelehnt';
-  elsif new.status = 'zurueckgezogen' then
-    v_head := new.created_by || ' hat die Anfrage zurückgezogen';
-  else
-    return new;
+  select * into r from public.requests where id = p_id for update;
+  if not found then
+    raise exception 'Anfrage nicht gefunden';
+  end if;
+  if r.status not in ('offen', 'angenommen') then
+    raise exception 'Diese Anfrage ist schon abgeschlossen';
+  end if;
+  if coalesce(r.end_date, r.start_date) < today then
+    raise exception 'Dieser Termin ist schon vorbei';
   end if;
 
-  -- Eine fehlgeschlagene Benachrichtigung darf das Speichern nie verhindern
-  begin
-    v_msg := v_head || E'\n\n' || public.request_text(new);
-    if new.response_note <> '' and new.status in ('angenommen', 'abgelehnt') then
-      v_msg := v_msg || E'\nAntwort: ' || new.response_note;
-    end if;
+  if not over then
+    ed := p_start_date;
+  end if;
+  if p_start_date < today then
+    raise exception 'Das Datum liegt in der Vergangenheit';
+  end if;
+  perform public.check_request_values(r.kind, over, p_start_date, p_start_time, ed, p_end_time, p_hinweg, p_rueckweg);
 
-    select value into v_token  from public.app_secrets where key = 'telegram_bot_token';
-    select value into v_url    from public.app_secrets where key = 'app_url';
-    select value into v_resend from public.app_secrets where key = 'resend_api_key';
-    select value into v_from   from public.app_secrets where key = 'mail_from';
+  if r.overnight = over and r.start_date = p_start_date and r.start_time = p_start_time
+     and r.end_date is not distinct from ed and r.end_time is not distinct from p_end_time
+     and r.hinweg is not distinct from p_hinweg and r.rueckweg is not distinct from p_rueckweg then
+    raise exception 'Es hat sich nichts geändert';
+  end if;
 
-    if coalesce(v_url, '') <> '' then
-      v_msg := v_msg || E'\n\n' || v_url;
-    end if;
+  old_txt := public.request_text(r);
+  v_note_ln := case when v_note <> '' then E'\nNachricht: ' || v_note else '' end;
 
-    if coalesce(v_token, '') <> '' then
-      for m in select telegram_chat_id from public.members where telegram_chat_id is not null loop
-        perform net.http_post(
-          url     := 'https://api.telegram.org/bot' || v_token || '/sendMessage',
-          body    := jsonb_build_object('chat_id', m.telegram_chat_id, 'text', v_msg),
-          headers := '{"Content-Type": "application/json"}'::jsonb,
-          timeout_milliseconds := 5000
-        );
-      end loop;
-    end if;
+  if r.status = 'offen' and r.created_by = me then
+    update public.requests
+       set overnight = over, start_date = p_start_date, start_time = p_start_time,
+           end_date = ed, end_time = p_end_time, hinweg = p_hinweg, rueckweg = p_rueckweg,
+           proposal = null, proposed_by = null, proposed_at = null, proposal_note = ''
+     where id = p_id
+     returning * into r;
 
-    if coalesce(v_resend, '') <> '' and coalesce(v_from, '') <> '' then
-      for m in select email from public.members loop
-        perform net.http_post(
-          url     := 'https://api.resend.com/emails',
-          body    := jsonb_build_object(
-                       'from', v_from,
-                       'to', jsonb_build_array(m.email),
-                       'subject', 'Kind-Orga: ' || v_head,
-                       'text', v_msg),
-          headers := jsonb_build_object(
-                       'Content-Type', 'application/json',
-                       'Authorization', 'Bearer ' || v_resend),
-          timeout_milliseconds := 5000
-        );
-      end loop;
-    end if;
-  exception when others then
-    raise warning 'Benachrichtigung fehlgeschlagen: %', sqlerrm;
-  end;
+    perform public.log_and_notify(r.id, me,
+      me || ' hat die Anfrage geändert',
+      E'Neu:\n' || public.request_text(r) || v_note_ln || E'\n\nBisher:\n' || old_txt);
+    return 'geaendert';
+  end if;
 
-  return new;
+  update public.requests
+     set proposal = jsonb_build_object(
+           'overnight', over,
+           'start_date', p_start_date, 'start_time', p_start_time,
+           'end_date', ed, 'end_time', p_end_time,
+           'hinweg', p_hinweg, 'rueckweg', p_rueckweg),
+         proposed_by = me, proposed_at = now(), proposal_note = v_note
+   where id = p_id
+   returning * into r;
+
+  perform public.log_and_notify(r.id, me,
+    case when r.status = 'offen'
+         then 'Gegenvorschlag von ' || me || ' zur Anfrage von ' || r.created_by
+         else 'Änderungswunsch von ' || me || ' zum abgemachten Termin' end,
+    E'Vorschlag:\n' || public.proposal_text(r) || v_note_ln || E'\n\nBisher:\n' || old_txt);
+  return 'vorgeschlagen';
 end $$;
 
-drop trigger if exists requests_notify on public.requests;
-create trigger requests_notify
-  after insert or update of status on public.requests
-  for each row execute function public.notify_request();
+-- Den Vorschlag der anderen Person annehmen oder ablehnen
+create or replace function public.answer_proposal(p_id uuid, p_accept boolean, p_note text default '')
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  me      text := public.current_member_name();
+  today   date := (now() at time zone 'Europe/Berlin')::date;
+  r       public.requests;
+  who     text;
+  what    text;
+  v_note    text := left(btrim(coalesce(p_note, '')), 500);
+  v_note_ln text;
+begin
+  if me is null then
+    raise exception 'Kein Zugriff';
+  end if;
+
+  select * into r from public.requests where id = p_id for update;
+  if not found then
+    raise exception 'Anfrage nicht gefunden';
+  end if;
+  if r.proposal is null or r.status not in ('offen', 'angenommen') then
+    raise exception 'Hier gibt es keinen offenen Vorschlag';
+  end if;
+  if r.proposed_by = me then
+    raise exception 'Den eigenen Vorschlag kann nur die andere Person beantworten';
+  end if;
+
+  who     := r.proposed_by;
+  what    := case when r.status = 'offen' then 'Gegenvorschlag' else 'Änderungswunsch' end;
+  v_note_ln := case when v_note <> '' then E'\nAntwort: ' || v_note else '' end;
+
+  if coalesce(p_accept, false) then
+    if (r.proposal ->> 'start_date')::date < today then
+      raise exception 'Der Vorschlag liegt in der Vergangenheit';
+    end if;
+
+    update public.requests
+       set overnight  = (r.proposal ->> 'overnight')::boolean,
+           start_date = (r.proposal ->> 'start_date')::date,
+           start_time = (r.proposal ->> 'start_time')::time,
+           end_date   = (r.proposal ->> 'end_date')::date,
+           end_time   = (r.proposal ->> 'end_time')::time,
+           hinweg     = r.proposal ->> 'hinweg',
+           rueckweg   = r.proposal ->> 'rueckweg',
+           responded_by = case when r.status = 'offen' then who else responded_by end,
+           responded_at = case when r.status = 'offen' then now() else responded_at end,
+           status = 'angenommen',
+           proposal = null, proposed_by = null, proposed_at = null, proposal_note = ''
+     where id = p_id
+     returning * into r;
+
+    perform public.log_and_notify(r.id, me,
+      me || ' hat den ' || what || ' von ' || who || ' angenommen',
+      E'Abgemacht:\n' || public.request_text(r) || v_note_ln);
+  else
+    update public.requests
+       set proposal = null, proposed_by = null, proposed_at = null, proposal_note = ''
+     where id = p_id
+     returning * into r;
+
+    perform public.log_and_notify(r.id, me,
+      me || ' hat den ' || what || ' von ' || who || ' abgelehnt',
+      case when r.status = 'offen' then E'Die Anfrage ist weiter offen:\n' else E'Es bleibt bei:\n' end
+        || public.request_text(r) || v_note_ln);
+  end if;
+end $$;
+
+-- Den eigenen Vorschlag zurückziehen
+create or replace function public.cancel_proposal(p_id uuid)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  me text := public.current_member_name();
+  r  public.requests;
+begin
+  if me is null then
+    raise exception 'Kein Zugriff';
+  end if;
+
+  select * into r from public.requests where id = p_id for update;
+  if not found then
+    raise exception 'Anfrage nicht gefunden';
+  end if;
+  if r.proposal is null then
+    raise exception 'Hier gibt es keinen offenen Vorschlag';
+  end if;
+  if r.proposed_by <> me then
+    raise exception 'Nur den eigenen Vorschlag kann man zurückziehen';
+  end if;
+
+  update public.requests
+     set proposal = null, proposed_by = null, proposed_at = null, proposal_note = ''
+   where id = p_id
+   returning * into r;
+
+  perform public.log_and_notify(r.id, me,
+    me || ' hat den Vorschlag zurückgezogen',
+    case when r.status = 'offen' then E'Die Anfrage ist weiter offen:\n' else E'Es bleibt bei:\n' end
+      || public.request_text(r));
+end $$;
 
 -- ------------------------------------------------------------
 -- Anmeldung und Telegram-Verbindung
@@ -403,6 +757,7 @@ as $$
            'name', m.name,
            'other', (select o.name from public.members o
                       where o.name <> m.name order by o.name limit 1),
+           'host', public.host_name(),
            'telegram', m.telegram_chat_id is not null,
            'admin', m.is_admin,
            'bot', (select ltrim(value, '@') from public.app_secrets where key = 'telegram_bot_username'),
@@ -606,12 +961,22 @@ end $$;
 
 revoke execute on function
   public.current_member_name(),
+  public.host_name(),
+  public.visitor_name(),
+  public.check_request_values(text, boolean, date, time, date, time, text, text),
+  public.values_text(text, boolean, date, time, date, time, text, text),
   public.requests_before_insert(),
   public.notify_request(),
+  public.send_note(text, text),
+  public.log_and_notify(uuid, text, text, text),
   public.fmt_day(date),
   public.request_text(public.requests),
+  public.proposal_text(public.requests),
   public.respond_request(uuid, text, text),
   public.withdraw_request(uuid),
+  public.propose_change(uuid, boolean, date, time, date, time, text, text, text),
+  public.answer_proposal(uuid, boolean, text),
+  public.cancel_proposal(uuid),
   public.whoami(),
   public.admin_set_bot(text, text, text),
   public.only_members_may_register(),
@@ -626,6 +991,9 @@ grant execute on function
   public.current_member_name(),
   public.respond_request(uuid, text, text),
   public.withdraw_request(uuid),
+  public.propose_change(uuid, boolean, date, time, date, time, text, text, text),
+  public.answer_proposal(uuid, boolean, text),
+  public.cancel_proposal(uuid),
   public.whoami(),
   public.admin_set_bot(text, text, text),
   public.telegram_link_start(),

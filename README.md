@@ -1,8 +1,26 @@
 # Kind-Orga
 
-Anfragen rund ums Kind zwischen Ercan und Vanessa, ohne direkten Kontakt:
-Abholen, Ins-Bett-Bringen, Übernachtung. Die andere Person nimmt an oder lehnt ab.
-Beide bekommen bei jeder Anfrage und jeder Antwort eine Telegram-Nachricht.
+Absprachen rund ums Kind zwischen Ercan und Vanessa, ohne direkten Kontakt.
+Beide bekommen bei jeder Anfrage, Antwort und Änderung eine Telegram-Nachricht.
+
+## Was man anfragen kann
+
+Das Kind wohnt bei Ercan. Jede der drei Arten kann von beiden angefragt werden:
+
+| Art | Bedeutung | Hinweg | Rückweg |
+|---|---|---|---|
+| Übernachtung | Vanessa kommt und bleibt über Nacht bei Ercan | Ercan holt sie ab, oder sie kommt selbst | Ercan fährt sie zurück, oder sie fährt selbst |
+| Besuch | Vanessa kommt ohne Übernachtung, z. B. zum Ins-Bett-Bringen | wie oben | wie oben |
+| Der Kleine bei Vanessa | für ein paar Stunden, ohne Übernachtung | Ercan bringt ihn, oder Vanessa holt ihn ab | Ercan holt ihn ab, oder Vanessa bringt ihn zurück |
+
+## Antworten und Ändern
+
+- **Annehmen, Ablehnen oder Gegenvorschlag** mit anderem Tag, anderer Uhrzeit oder anderem Weg.
+  Nimmt die andere Person den Gegenvorschlag an, ist der Termin abgemacht.
+- **Eigene offene Anfrage ändern:** gilt sofort, die andere Person wird benachrichtigt.
+- **Abgemachten Termin ändern:** geht als Änderungswunsch an die andere Person.
+  Bis zur Zustimmung gilt der abgemachte Termin weiter.
+- Jeder Schritt steht mit Zeitpunkt im Verlauf der Anfrage.
 
 ## Aufbau
 
@@ -33,8 +51,9 @@ Supabase und sind nur für die zwei eingetragenen Mail-Adressen lesbar.
 
 ## Gut zu wissen
 
-- Anfragen lassen sich nicht löschen oder nachträglich ändern. Jede Anfrage bleibt mit
-  Antwort und Zeitpunkt im Verlauf stehen.
+- Anfragen lassen sich nicht löschen. Änderungen laufen nur über die Seite und stehen
+  mit Zeitpunkt im Verlauf (Tabelle `request_events`).
+- Wer "bei wem wohnt das Kind" ist, hängt am Feld `is_admin` in der Tabelle `members`.
 - Der Bot-Token liegt nur in der Datenbank (Tabelle `app_secrets`) und ist über die Seite
   nicht lesbar. Er gehört nie ins Repo.
 - In `config.js` steht nur der öffentliche "Publishable key". Der "Secret key" gehört dort nie hin.
