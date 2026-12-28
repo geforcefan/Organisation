@@ -22,6 +22,12 @@ Das Kind wohnt bei Ercan. Jede der drei Arten kann von beiden angefragt werden:
   Bis zur Zustimmung gilt der abgemachte Termin weiter.
 - Jeder Schritt steht mit Zeitpunkt im Verlauf der Anfrage.
 
+## Erinnerung
+
+Ist ein Besuch oder eine Übernachtung abgemacht und Vanessa wird abgeholt, bekommen beide
+45 Minuten vorher eine Telegram-Nachricht. Verschiebt sich der Termin, kommt die Erinnerung
+zur neuen Zeit. Dafür prüft die Datenbank alle 5 Minuten die anstehenden Termine (pg_cron).
+
 ## Aufbau
 
 | Teil | Wo | Wofür |

@@ -70,6 +70,7 @@ alter table public.requests add column if not exists proposal      jsonb;
 alter table public.requests add column if not exists proposed_by   text;
 alter table public.requests add column if not exists proposed_at   timestamptz;
 alter table public.requests add column if not exists proposal_note text not null default '';
+alter table public.requests add column if not exists reminded_for  timestamptz;
 
 do $$
 begin
@@ -746,6 +747,129 @@ begin
 end $$;
 
 -- ------------------------------------------------------------
+-- Erinnerung per Telegram, 45 Minuten vor dem Abholen
+-- Nur für abgemachte Termine, bei denen die Person ohne Auto
+-- abgeholt wird (Besuch oder Übernachtung, Hinweg = 'host').
+-- Läuft alle 5 Minuten über pg_cron.
+-- ------------------------------------------------------------
+
+-- Nachricht an genau eine Person
+create or replace function public.send_note_to(p_member text, p_head text, p_body text)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_token  text;
+  v_url    text;
+  v_resend text;
+  v_from   text;
+  v_msg    text;
+  m        record;
+begin
+  begin
+    select value into v_token  from public.app_secrets where key = 'telegram_bot_token';
+    select value into v_url    from public.app_secrets where key = 'app_url';
+    select value into v_resend from public.app_secrets where key = 'resend_api_key';
+    select value into v_from   from public.app_secrets where key = 'mail_from';
+
+    v_msg := p_head || E'\n\n' || p_body;
+    if coalesce(v_url, '') <> '' then
+      v_msg := v_msg || E'\n\n' || v_url;
+    end if;
+
+    select email, telegram_chat_id into m from public.members where name = p_member;
+    if not found then
+      return;
+    end if;
+
+    if coalesce(v_token, '') <> '' and m.telegram_chat_id is not null then
+      perform net.http_post(
+        url     := 'https://api.telegram.org/bot' || v_token || '/sendMessage',
+        body    := jsonb_build_object('chat_id', m.telegram_chat_id, 'text', v_msg),
+        headers := '{"Content-Type": "application/json"}'::jsonb,
+        timeout_milliseconds := 5000
+      );
+    end if;
+
+    if coalesce(v_resend, '') <> '' and coalesce(v_from, '') <> '' then
+      perform net.http_post(
+        url     := 'https://api.resend.com/emails',
+        body    := jsonb_build_object(
+                     'from', v_from,
+                     'to', jsonb_build_array(m.email),
+                     'subject', 'Kind-Orga: ' || p_head,
+                     'text', v_msg),
+        headers := jsonb_build_object(
+                     'Content-Type', 'application/json',
+                     'Authorization', 'Bearer ' || v_resend),
+        timeout_milliseconds := 5000
+      );
+    end if;
+  exception when others then
+    raise warning 'Benachrichtigung fehlgeschlagen: %', sqlerrm;
+  end;
+end $$;
+
+-- Fällige Erinnerungen verschicken. Rückgabe: Anzahl der Termine.
+create or replace function public.send_reminders()
+returns integer
+language plpgsql security definer set search_path = public
+as $$
+declare
+  host    text := public.host_name();
+  vis     text := public.visitor_name();
+  r       public.requests;
+  v_start timestamptz;
+  v_time  text;
+  n       integer := 0;
+begin
+  if host is null or vis is null then
+    return 0;
+  end if;
+
+  for r in
+    select * from public.requests
+     where status = 'angenommen'
+       and kind = 'ins_bett'
+       and hinweg = 'host'
+       and start_date between (now() at time zone 'Europe/Berlin')::date - 1
+                          and (now() at time zone 'Europe/Berlin')::date + 1
+     for update skip locked
+  loop
+    v_start := (r.start_date + r.start_time) at time zone 'Europe/Berlin';
+    continue when v_start <= now() or v_start > now() + interval '45 minutes';
+    continue when r.reminded_for is not distinct from v_start;
+
+    v_time := to_char(r.start_time, 'HH24:MI');
+    update public.requests set reminded_for = v_start where id = r.id;
+
+    perform public.send_note_to(vis,
+      'Erinnerung: Um ' || v_time || ' Uhr wirst du von ' || host || ' abgeholt',
+      public.request_text(r));
+    perform public.send_note_to(host,
+      'Erinnerung: Um ' || v_time || ' Uhr holst du ' || vis || ' ab',
+      public.request_text(r));
+
+    insert into public.request_events (request_id, actor, summary)
+    values (r.id, 'Kind-Orga', 'Erinnerung an das Abholen um ' || v_time || ' Uhr verschickt');
+    n := n + 1;
+  end loop;
+
+  return n;
+end $$;
+
+do $$
+begin
+  create extension if not exists pg_cron;
+  perform cron.schedule('kind-orga-erinnerung', '*/5 * * * *', 'select public.send_reminders()');
+  -- Protokoll der Läufe klein halten
+  perform cron.schedule('kind-orga-aufraeumen', '17 3 * * *',
+    'delete from cron.job_run_details where end_time < now() - interval ''7 days''');
+exception when others then
+  raise notice 'Erinnerungen sind nicht aktiv (pg_cron fehlt): %', sqlerrm;
+end $$;
+
+-- ------------------------------------------------------------
 -- Anmeldung und Telegram-Verbindung
 -- ------------------------------------------------------------
 
@@ -977,6 +1101,8 @@ revoke execute on function
   public.propose_change(uuid, boolean, date, time, date, time, text, text, text),
   public.answer_proposal(uuid, boolean, text),
   public.cancel_proposal(uuid),
+  public.send_note_to(text, text, text),
+  public.send_reminders(),
   public.whoami(),
   public.admin_set_bot(text, text, text),
   public.only_members_may_register(),

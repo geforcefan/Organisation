@@ -1102,6 +1102,8 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
       r.note ? h('p', { class: 'note' }, h('b', { text: 'Notiz: ' }), r.note) : null,
       r.response_note ? h('p', { class: 'note' }, h('b', { text: 'Antwort von ' + r.responded_by + ': ' }), r.response_note) : null,
       live && r.proposal ? proposalBox(r) : null,
+      live && r.status === 'angenommen' && r.kind === 'ins_bett' && r.hinweg === 'host'
+        ? h('div', { class: 'by', text: 'Erinnerung per Telegram 45 Minuten vor dem Abholen.' }) : null,
       h('div', { class: 'by', text: 'Angefragt von ' + (mine ? 'dir' : r.created_by) + ' am ' + fmtStamp(r.created_at) + '.' })
     );
     if (withActions && live) add(el, actions(r, mine));
