@@ -331,6 +331,10 @@ as $$
     (r.proposal ->> 'end_time')::time,
     r.proposal ->> 'hinweg',
     r.proposal ->> 'rueckweg')
+  || case when coalesce(r.proposal ->> 'note', r.note) <> ''
+          then E'\nNotiz: ' || coalesce(r.proposal ->> 'note', r.note)
+          when r.note <> '' then E'\nNotiz: (entfernt)'
+          else '' end
 $$;
 
 -- ------------------------------------------------------------
@@ -558,13 +562,23 @@ end $$;
 --   eigene offene Anfrage      -> wird sofort geändert
 --   offene Anfrage der anderen -> Gegenvorschlag
 --   abgemachter Termin         -> Änderungswunsch
+-- Auch die Notiz lässt sich so ändern.
 -- Rückgabe: 'geaendert' oder 'vorgeschlagen'
 -- ------------------------------------------------------------
 
-create or replace function public.propose_change(
+-- Frühere Fassungen entfernen (hießen propose_change, ohne änderbare Notiz)
+drop function if exists public.propose_change(uuid, boolean, date, time, date, time, text, text, text);
+drop function if exists public.propose_change(uuid, boolean, date, time, date, time, text, text, text, text);
+drop function if exists public.add_message(uuid, text);
+drop function if exists public.post_message(uuid, text, text);
+alter table public.request_events drop column if exists kind;
+
+-- p_request_note: die Notiz der Anfrage, wie sie künftig lauten soll (null = unverändert).
+-- Auch ein Vorschlag, der nur die Notiz ändert, ist ein gültiger Vorschlag.
+create or replace function public.propose_edit(
   p_id uuid, p_overnight boolean,
   p_start_date date, p_start_time time, p_end_date date, p_end_time time,
-  p_hinweg text, p_rueckweg text, p_note text default '')
+  p_hinweg text, p_rueckweg text, p_note text default '', p_request_note text default null)
 returns text
 language plpgsql security definer set search_path = public
 as $$
@@ -577,6 +591,8 @@ declare
   ed      date := p_end_date;
   v_note    text := left(btrim(coalesce(p_note, '')), 500);
   v_note_ln text;
+  v_new     text;
+  v_prop    jsonb;
 begin
   if me is null then
     raise exception 'Kein Zugriff';
@@ -596,16 +612,32 @@ begin
   if not over then
     ed := p_start_date;
   end if;
-  if p_start_date < today then
-    raise exception 'Das Datum liegt in der Vergangenheit';
-  end if;
-  perform public.check_request_values(r.kind, over, p_start_date, p_start_time, ed, p_end_time, p_hinweg, p_rueckweg);
+  v_new := case when p_request_note is null then r.note
+                else left(btrim(p_request_note), 500) end;
+  v_prop := jsonb_build_object(
+    'overnight', over,
+    'start_date', p_start_date, 'start_time', p_start_time,
+    'end_date', ed, 'end_time', p_end_time,
+    'hinweg', p_hinweg, 'rueckweg', p_rueckweg,
+    'note', v_new);
 
   if r.overnight = over and r.start_date = p_start_date and r.start_time = p_start_time
      and r.end_date is not distinct from ed and r.end_time is not distinct from p_end_time
-     and r.hinweg is not distinct from p_hinweg and r.rueckweg is not distinct from p_rueckweg then
-    raise exception 'Es hat sich nichts geändert';
+     and r.hinweg is not distinct from p_hinweg and r.rueckweg is not distinct from p_rueckweg
+     and r.note = v_new then
+    raise exception 'Es hat sich nichts geändert. Ändere Zeit, Weg oder Notiz.';
   end if;
+
+  if r.proposal is not null and r.proposed_by <> me
+     and (r.proposal || jsonb_build_object('note', coalesce(r.proposal ->> 'note', r.note))) = v_prop then
+    raise exception 'Das ist genau der Vorschlag von %. Du kannst ihn annehmen.', r.proposed_by;
+  end if;
+
+  -- Nur die Notiz ändern geht auch bei einem Termin, der schon begonnen hat
+  if p_start_date < today and p_start_date <> r.start_date then
+    raise exception 'Das Datum liegt in der Vergangenheit';
+  end if;
+  perform public.check_request_values(r.kind, over, p_start_date, p_start_time, ed, p_end_time, p_hinweg, p_rueckweg);
 
   old_txt := public.request_text(r);
   v_note_ln := case when v_note <> '' then E'\nNachricht: ' || v_note else '' end;
@@ -614,6 +646,7 @@ begin
     update public.requests
        set overnight = over, start_date = p_start_date, start_time = p_start_time,
            end_date = ed, end_time = p_end_time, hinweg = p_hinweg, rueckweg = p_rueckweg,
+           note = v_new,
            proposal = null, proposed_by = null, proposed_at = null, proposal_note = ''
      where id = p_id
      returning * into r;
@@ -625,11 +658,7 @@ begin
   end if;
 
   update public.requests
-     set proposal = jsonb_build_object(
-           'overnight', over,
-           'start_date', p_start_date, 'start_time', p_start_time,
-           'end_date', ed, 'end_time', p_end_time,
-           'hinweg', p_hinweg, 'rueckweg', p_rueckweg),
+     set proposal = v_prop,
          proposed_by = me, proposed_at = now(), proposal_note = v_note
    where id = p_id
    returning * into r;
@@ -676,7 +705,8 @@ begin
   v_note_ln := case when v_note <> '' then E'\nAntwort: ' || v_note else '' end;
 
   if coalesce(p_accept, false) then
-    if (r.proposal ->> 'start_date')::date < today then
+    if (r.proposal ->> 'start_date')::date < today
+       and (r.proposal ->> 'start_date')::date <> r.start_date then
       raise exception 'Der Vorschlag liegt in der Vergangenheit';
     end if;
 
@@ -688,6 +718,7 @@ begin
            end_time   = (r.proposal ->> 'end_time')::time,
            hinweg     = r.proposal ->> 'hinweg',
            rueckweg   = r.proposal ->> 'rueckweg',
+           note       = coalesce(r.proposal ->> 'note', note),
            responded_by = case when r.status = 'offen' then who else responded_by end,
            responded_at = case when r.status = 'offen' then now() else responded_at end,
            status = 'angenommen',
@@ -1098,7 +1129,7 @@ revoke execute on function
   public.proposal_text(public.requests),
   public.respond_request(uuid, text, text),
   public.withdraw_request(uuid),
-  public.propose_change(uuid, boolean, date, time, date, time, text, text, text),
+  public.propose_edit(uuid, boolean, date, time, date, time, text, text, text, text),
   public.answer_proposal(uuid, boolean, text),
   public.cancel_proposal(uuid),
   public.send_note_to(text, text, text),
@@ -1117,7 +1148,7 @@ grant execute on function
   public.current_member_name(),
   public.respond_request(uuid, text, text),
   public.withdraw_request(uuid),
-  public.propose_change(uuid, boolean, date, time, date, time, text, text, text),
+  public.propose_edit(uuid, boolean, date, time, date, time, text, text, text, text),
   public.answer_proposal(uuid, boolean, text),
   public.cancel_proposal(uuid),
   public.whoami(),

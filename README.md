@@ -15,7 +15,8 @@ Das Kind wohnt bei Ercan. Jede der drei Arten kann von beiden angefragt werden:
 
 ## Antworten und Ändern
 
-- **Annehmen, Ablehnen oder Gegenvorschlag** mit anderem Tag, anderer Uhrzeit oder anderem Weg.
+- **Annehmen, Ablehnen oder Gegenvorschlag** mit anderem Tag, anderer Uhrzeit, anderem Weg
+  oder geänderter Notiz. Auch ein Gegenvorschlag, der nur die Notiz ändert, ist möglich.
   Nimmt die andere Person den Gegenvorschlag an, ist der Termin abgemacht.
 - **Eigene offene Anfrage ändern:** gilt sofort, die andere Person wird benachrichtigt.
 - **Abgemachten Termin ändern:** geht als Änderungswunsch an die andere Person.

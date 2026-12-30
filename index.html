@@ -470,12 +470,14 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
   }
   function vals(r) {
     return { overnight: !!r.overnight, start_date: r.start_date, start_time: hm(r.start_time),
-             end_date: r.end_date, end_time: hm(r.end_time), hinweg: r.hinweg, rueckweg: r.rueckweg };
+             end_date: r.end_date, end_time: hm(r.end_time), hinweg: r.hinweg, rueckweg: r.rueckweg,
+             note: r.note || '' };
   }
   function propVals(r) {
     var p = r.proposal || {};
     return { overnight: !!p.overnight, start_date: p.start_date, start_time: hm(p.start_time),
-             end_date: p.end_date, end_time: hm(p.end_time), hinweg: p.hinweg, rueckweg: p.rueckweg };
+             end_date: p.end_date, end_time: hm(p.end_time), hinweg: p.hinweg, rueckweg: p.rueckweg,
+             note: p.note == null ? (r.note || '') : p.note };
   }
 
   var toastTimer = null;
@@ -536,11 +538,11 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
       },
       withdraw: function (id) { return sb.rpc('withdraw_request', { p_id: id }).then(must); },
       propose: function (id, v, note) {
-        return sb.rpc('propose_change', {
+        return sb.rpc('propose_edit', {
           p_id: id, p_overnight: v.overnight,
           p_start_date: v.start_date, p_start_time: v.start_time,
           p_end_date: v.end_date, p_end_time: v.end_time,
-          p_hinweg: v.hinweg, p_rueckweg: v.rueckweg, p_note: note || ''
+          p_hinweg: v.hinweg, p_rueckweg: v.rueckweg, p_note: '', p_request_note: note || ''
         }).then(must);
       },
       answerProposal: function (id, accept, note) {
@@ -591,8 +593,9 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     ];
     // Beispiel für einen Änderungswunsch
     rows[2].proposal = { overnight: false, start_date: rows[2].start_date, start_time: '19:00:00',
-                         end_date: rows[2].start_date, end_time: '20:30:00', hinweg: 'host', rueckweg: 'guest' };
-    rows[2].proposed_by = 'Vanessa'; rows[2].proposed_at = stamp(30); rows[2].proposal_note = 'Ich schaffe es erst später.';
+                         end_date: rows[2].start_date, end_time: '20:30:00', hinweg: 'host', rueckweg: 'guest',
+                         note: 'Ich schaffe es erst später.' };
+    rows[2].proposed_by = 'Vanessa'; rows[2].proposed_at = stamp(30);
     ev(rows[2], 'Vanessa', 'Änderungswunsch von Vanessa zum abgemachten Termin', 30);
 
     var linked = { Ercan: false, Vanessa: false };
@@ -601,7 +604,8 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     function clearProp(r) { r.proposal = null; r.proposed_by = null; r.proposed_at = null; r.proposal_note = ''; }
     function same(a, b) {
       return !!a.overnight === !!b.overnight && a.start_date === b.start_date && hm(a.start_time) === hm(b.start_time) &&
-        a.end_date === b.end_date && hm(a.end_time) === hm(b.end_time) && a.hinweg === b.hinweg && a.rueckweg === b.rueckweg;
+        a.end_date === b.end_date && hm(a.end_time) === hm(b.end_time) && a.hinweg === b.hinweg && a.rueckweg === b.rueckweg &&
+        (a.note || '') === (b.note || '');
     }
     return {
       demoSwitch: function (name) { who = name; },
@@ -637,13 +641,14 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
       },
       propose: function (id, v, note) {
         var r = find(id);
-        if (same(r, v)) return Promise.reject(new Error('Es hat sich nichts geändert'));
+        v = Object.assign({}, v, { note: note || '' });
+        if (same(r, v)) return Promise.reject(new Error('Es hat sich nichts geändert. Ändere Zeit, Weg oder Notiz.'));
         if (r.status === 'offen' && r.created_by === who) {
           Object.assign(r, v); clearProp(r);
           ev(r, who, who + ' hat die Anfrage geändert');
           return ok('geaendert');
         }
-        r.proposal = Object.assign({}, v); r.proposed_by = who; r.proposed_at = stamp(0); r.proposal_note = note || '';
+        r.proposal = Object.assign({}, v); r.proposed_by = who; r.proposed_at = stamp(0); r.proposal_note = '';
         ev(r, who, r.status === 'offen'
           ? 'Gegenvorschlag von ' + who + ' zur Anfrage von ' + r.created_by
           : 'Änderungswunsch von ' + who + ' zum abgemachten Termin');
@@ -1063,6 +1068,7 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     }
     if (p.hinweg !== cur.hinweg) line('Hinweg', legText(r.kind, 'hin', p.hinweg), legText(r.kind, 'hin', cur.hinweg));
     if (p.rueckweg !== cur.rueckweg) line('Rückweg', legText(r.kind, 'rueck', p.rueckweg), legText(r.kind, 'rueck', cur.rueckweg));
+    if (p.note !== cur.note) line('Notiz', p.note || '(entfernt)', cur.note || 'keine');
 
     return h('div', { class: 'prop' },
       h('h3', { text: (open ? 'Gegenvorschlag von ' : 'Änderungswunsch von ') + (mine ? 'dir' : r.proposed_by) }),
@@ -1211,8 +1217,9 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
     var counter = r.status === 'offen' && !direct;
     var base = (r.proposal && r.proposed_by !== S.me) ? propVals(r) : vals(r);
     var vf = valueFields('e', { kind: r.kind, overnight: base.overnight, toggle: r.kind === 'ins_bett', init: base });
-    var msg = h('input', { type: 'text', id: 'e-msg', maxlength: '500',
-      placeholder: counter ? 'z. B. 15 Uhr schaffe ich nicht' : 'z. B. Es wird später' });
+    var msg = h('textarea', { id: 'e-msg', maxlength: '500',
+      placeholder: 'z. B. Bitte an der Haustür abgeben' });
+    msg.value = base.note || '';
     var err = h('p', { class: 'err', hidden: true, role: 'alert' });
     var btn = h('button', { class: 'btn primary', type: 'submit' },
       direct ? 'Änderung speichern' : (counter ? 'Gegenvorschlag senden' : 'Änderung vorschlagen'));
@@ -1239,7 +1246,12 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
             ? 'Nimmt ' + S.other + ' deinen Gegenvorschlag an, ist der Termin abgemacht.'
             : 'Der Termin ändert sich erst, wenn ' + S.other + ' zustimmt.') }),
       vf.el,
-      h('div', { class: 'field' }, h('label', { for: 'e-msg', text: 'Nachricht dazu (freiwillig)' }), msg),
+      h('div', { class: 'field' },
+        h('label', { for: 'e-msg', text: 'Notiz' }),
+        msg,
+        h('p', { class: 'hint', text: direct
+          ? 'Du kannst sie ändern oder ergänzen.'
+          : 'Du kannst sie ändern oder ergänzen, auch ohne Zeit oder Weg zu ändern. Sie gilt, sobald ' + S.other + ' annimmt.' })),
       err,
       h('div', { class: 'row' }, btn, h('button', { class: 'btn', type: 'button', onclick: cancel }, 'Abbrechen')));
   }
